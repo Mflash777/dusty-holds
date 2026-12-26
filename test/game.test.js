@@ -402,3 +402,17 @@ test('online: the first player gets the old progress, saves are spaced out, and 
   c.pump(true); await settled(); assert.equal(stored(), 78);
   box.down = true; g.money = 79; p.keep(id, 1, g.save()); c.pump(true); await settled(); assert.equal(stored(), 78); assert.ok(c.dirty.has(k)); box.down = false; await new Promise((r) => setTimeout(r, 4300)); assert.equal(stored(), 79); clearTimeout(c.later);
 });
+
+test('when a room pays more after an update, chalk already sold there is topped up, once', () => {
+  const g = new Game(gym), mid = gym.areas.findIndex((a) => a.id === 'mid'), rate = gym.areas[mid].pay; g.unlocked.fill(true); g.levels.pay = 3; g.stats = g.statsWith();
+  g.brush(gym.holds.filter((h) => h.area === mid).slice(0, 300).map((h) => h.id), 1, 1e9); g.sell(); g.brush([0, 1, 2], 1, 1e9); g.sell();
+  assert.ok(g.income.mid > 0 && g.income.front > 0); const s = JSON.parse(g.save()), same = new Game(gym); assert.ok(same.load(g.save())); assert.equal(same.backPay, 0); assert.equal(same.money, g.money);
+  const n = new Game(gym); s.rates.mid = rate / 1.5; assert.ok(n.load(JSON.stringify(s))); assert.equal(n.backPay, Math.round(s.income.mid * 0.5)); assert.ok(Math.abs(n.money - g.money - n.backPay) < 1e-6);
+  const again = new Game(gym); assert.ok(again.load(n.save())); assert.equal(again.backPay, 0); assert.equal(again.money, n.money);
+  const lower = new Game(gym); s.rates.mid = rate * 2; assert.ok(lower.load(JSON.stringify(s))); assert.equal(lower.money, g.money); // never takes money away
+  delete s.rates; delete s.income; const old = new Game(gym); assert.ok(old.load(JSON.stringify(s))); assert.ok(old.backPay > 0 && old.backPay < g.earned * 0.3); assert.equal(old.levels.pay, 3); assert.equal(old.remaining, g.remaining);
+});
+
+test('no room is a sudden wall: chalk never gets more than 3.9 times tougher from one to the next', () => {
+  gym.path.slice(1).forEach((a, i) => assert.ok(a.tough / gym.path[i].tough <= 3.9, a.id));
+});

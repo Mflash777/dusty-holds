@@ -402,7 +402,7 @@ function openFile(id, slot) {
   let used = text && game.load(text) ? text : null;
   if (text && !used) { players.keep(id, slot, text, '-unreadable'); }
   if (!used && spare && game.load(spare)) used = spare;
-  let old = false; if (used) { const s = JSON.parse(used); old = s.v !== JSON.parse(game.save()).v || game.updated; }
+  let old = false; if (used) { const s = JSON.parse(used); old = s.v !== JSON.parse(game.save()).v || game.updated || game.backPay > 0; }
   if (old) players.keep(id, slot, used, '-before-update');
   if (used) players.keep(id, slot, game.save(), '-backup');
   setAuto(false); file = { id, slot }; players.claim(id, slot); players.last = id;
@@ -411,6 +411,7 @@ function openFile(id, slot) {
   if (game.intro) setMode('play'); else intro();
   if (sound.music && !owned(openRooms()).some((t) => t.id === sound.music.id)) sound.music.play(nextTrack(null, openRooms(), prefs.off));
   if (text && !used) toast('Could not read that save', 'Starting over. The damaged copy was kept', 'var(--red)', 'lock');
+  else if (game.backPay) toast(`You got ${cash(game.backPay)} in back pay`, 'Some rooms pay more now, so chalk you already sold there was topped up', 'var(--green)', 'pay');
   else if (old) toast('Progress carried over', 'The gym changed in an update. Your money, upgrades and rooms are all here', 'var(--green)', 'sparkle');
 }
 

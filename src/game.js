@@ -18,6 +18,9 @@ const TOTALS = ['money', 'bag', 'bagValue', 'time', 'earned', 'best', 'golds', '
 // The rooms every save had before saves listed their own.
 const NINE_ROOMS = [['front', 800], ['kids', 550], ['training', 1141], ['mid', 1700], ['loft', 950], ['night', 1050], ['great', 2900], ['pit', 1609], ['cave', 1300]];
 
+// What each room's chalk paid before saves wrote their own rates down.
+const OLD_RATES = { front: 1, kids: 2.6, training: 6, mid: 15, loft: 30, night: 55, garden: 75, great: 100, pit: 170, cave: 260, tower: 2000 };
+
 export class Game {
   constructor(gym, emit = () => {}) {
     this.gym = gym;
@@ -35,6 +38,8 @@ export class Game {
     const { gym } = this;
     this.levels = Object.fromEntries(UPGRADES.map((u) => [u.id, 0]));
     this.spent = {}; // what each level of each upgrade really cost you
+    this.income = {}; // what each room's holds have paid you
+    this.backPay = 0; // paid out when this save was opened, because an update raised a room's rate
     this.unlocked = gym.areas.map((a) => a.index === 0);
     this.left = Float32Array.from(gym.holds, (h) => this.hardness(h)); // chalk still on each hold
     this.areaLeft = gym.areas.map((a) => a.count);
@@ -131,9 +136,10 @@ export class Game {
     if (h.gear >= 0 && !this.gear.includes(h.gear)) {
       this.gear.push(h.gear);
       const bonus = GEAR_BONUS * area.pay * this.stats.pay;
-      this.gain(bonus);
+      this.gain(bonus); this.took(area, bonus);
       this.emit('gear', { hold: h, bonus });
     }
+    this.took(area, value);
     if (byHelper || this.stats.autoSell) this.gain(value);
     else { this.bag += chalk; this.bagValue += value; }
     this.remaining--;
@@ -145,18 +151,41 @@ export class Game {
       this.routes++;
       if (flash) this.flashes++;
       this.topGrade = Math.max(this.topGrade, route.grade);
-      this.gain(bonus);
+      this.gain(bonus); this.took(area, bonus);
       this.emit('route', { route, bonus, flash, hold: h, byHelper });
     }
     if (this.areaLeft[h.area] === 0) {
       const bonus = area.worth * FINISH_BONUS * this.stats.pay;
-      this.gain(bonus);
+      this.gain(bonus); this.took(area, bonus);
       this.emit('area-done', { area, bonus });
     }
     if (this.remaining === 0) { this.sell(); this.emit('win'); }
   }
 
   gain(v) { this.money += v; this.earned += v; }
+  took(area, v) { this.income[area.id] = (this.income[area.id] ?? 0) + v; }
+
+  // Saves from before `income` was kept: work it out from the clean holds and routes, at today's rates.
+  guessIncome() {
+    const helped = this.scrubbed ? Math.min(1, this.helped / this.scrubbed) : 0, combo = helped + ((1 - helped) * (1 + this.stats.comboMax)) / 2, sum = {};
+    const add = (area, v) => { sum[area.id] = (sum[area.id] ?? 0) + v * this.stats.pay; };
+    for (const h of this.gym.holds) if (this.left[h.id] <= 0) { const a = this.gym.areas[h.area]; add(a, KINDS[h.kind].chalk * a.pay * this.gym.panels[h.panel].ramp * combo * (h.gold ? GOLD_BONUS : h.silver ? SILVER_BONUS : 1)); }
+    this.gym.routes.forEach((q, i) => { if (!this.routeLeft[i]) add(this.gym.areas[q.area], this.routeBonus(q) / this.stats.pay); });
+    for (const a of this.gym.areas) if (!this.areaLeft[a.index]) add(a, a.worth * FINISH_BONUS);
+    return sum;
+  }
+  // When an update raises what a room pays, chalk you already sold from it is topped up to the new rate.
+  payBack(rates, income) {
+    this.income = income ?? this.guessIncome();
+    for (const a of this.gym.areas) {
+      const up = a.pay / (rates[a.id] ?? a.pay), got = this.income[a.id] ?? 0;
+      if (!got || up === 1) continue;
+      const before = income ? got : got / up;
+      this.income[a.id] = before * up;
+      if (up > 1) this.backPay += Math.round(before * (up - 1));
+    }
+    this.gain(this.backPay);
+  }
 
   sell() {
     const v = this.bagValue;
@@ -316,7 +345,7 @@ export class Game {
       bits += n.toString(16);
     }
     const totals = Object.fromEntries(TOTALS.map((k) => [k, this[k]]));
-    return JSON.stringify({ v: SAVE_VERSION, bits, ...totals, levels: this.levels, spent: this.spent, unlocked: this.unlocked, layout: this.layout(), at: Date.now() });
+    return JSON.stringify({ v: SAVE_VERSION, bits, ...totals, levels: this.levels, spent: this.spent, income: this.income, rates: Object.fromEntries(this.gym.areas.map((a) => [a.id, a.pay])), unlocked: this.unlocked, layout: this.layout(), at: Date.now() });
   }
 
   // Every save says which rooms it was made for and how many holds each had. When an update changes the
@@ -384,7 +413,8 @@ export class Game {
       this.areaLeft[h.area]--;
       if (h.route >= 0) this.routeLeft[h.route]--;
     }
-    this.stats = this.statsWith();
+    this.stats = this.statsWith(); this.backPay = 0;
+    this.payBack(s.rates ?? OLD_RATES, s.income);
     if (this.jobs < 0) {
       // An older save: credit what is already done, without a flood of messages.
       for (const q of this.gym.routes) if (!this.routeLeft[q.id]) this.topGrade = Math.max(this.topGrade, q.grade);

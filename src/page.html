@@ -98,7 +98,7 @@ p{margin:0 0 16px;max-width:52ch;font-size:18px}
 .up:not(.can):not(.max) .hold{background:radial-gradient(circle at 22% 68%,rgba(255,255,255,.95),transparent 34%),radial-gradient(circle at 72% 30%,rgba(255,255,255,.9),transparent 38%),radial-gradient(circle at 48% 50%,rgba(247,248,246,.72),rgba(247,248,246,.5)),var(--c);color:var(--ink)}
 .up:not(.can):not(.max) .hold svg{filter:none;opacity:.72}.up.max .price{background:var(--yellow);color:var(--ink)}
 .up,#next,#nexttool{scroll-margin:20px}[aria-disabled=true]{cursor:default}
-#entry{margin-bottom:22px}#entry h2{margin-bottom:12px}#entry .top{margin-bottom:12px}#entry .top h2{margin:0}#entry .top .hold{width:52px;height:49px;font-size:26px;font-weight:800}
+#install{margin-bottom:22px}#entry{margin-bottom:22px}#entry h2{margin-bottom:12px}#entry .top{margin-bottom:12px}#entry .top h2{margin:0}#entry .top .hold{width:52px;height:49px;font-size:26px;font-weight:800}
 .faces{display:flex;flex-wrap:wrap;gap:14px 18px}.face{display:grid;justify-items:center;align-content:start;gap:6px;width:104px;border-radius:14px}.face .hold{width:88px;height:82px;font-size:42px;font-weight:800;transition:transform .12s}.face:hover .hold{transform:scale(1.07) rotate(-4deg)}.face b{font-size:18px;line-height:1.1;overflow-wrap:anywhere}.face small{display:flex;gap:4px;align-items:center;font-size:14px;font-weight:600}.face small svg{width:14px}
 .field{display:grid;gap:5px;font-weight:700;margin-bottom:12px}.field input{font:inherit;font-size:20px;padding:10px 12px;border:0;border-radius:10px;background:var(--chalk);color:var(--ink);width:100%}
 .fine{font-size:15px;font-weight:500;flex:1 1 240px;margin:0 0 14px}.error{color:#a40f22;font-weight:700;margin:0 0 10px}.error:empty{display:none}.note{background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;font-weight:600}
@@ -130,6 +130,7 @@ p{margin:0 0 16px;max-width:52ch;font-size:18px}
   <p id="intro"></p>
   <p id="fleeting" class="note" hidden>Progress is not kept in this preview. To keep it, open index.html from its folder in Chrome or Edge. Already played here? Download your file before you close this tab.</p>
   <div id="entry"><p>Loading the gym</p></div>
+  <button class="plain" id="install" hidden></button>
   <div class="how"><div><div class="hold" style="--c:var(--blue)">WASD</div>Walk</div><div><div class="hold" style="--c:var(--red)" data-i="tool0"></div>Hold click to scrub, or press F for auto</div><div><div class="hold" style="--c:var(--green)" data-i="bag"></div>Sell at a green chalk drop or the front desk</div><div><div class="hold" style="--c:var(--purple);font-size:30px">Q</div>Buy upgrades</div></div>
 </div></div>
 <div class="screen" id="shop" hidden><div class="wall">

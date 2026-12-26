@@ -48,7 +48,7 @@ You need [Node.js](https://nodejs.org). Run `npm install` once, then:
 Where things are in `src/`:
 
 - `economy.js`: upgrade prices and what each level does. `jobs.js`: the job list. `achievements.js`: achievements
-- `gym.js`: rooms, doors, walls, routes and holds. `game.js`: the rules. `players.js`: players, passwords and save files. `cloud.js`: online saves, for a copy hosted on claude.ai
+- `gym.js`: rooms, doors, walls, routes and holds. `game.js`: the rules. `players.js`: players, passwords and save files. `cloud.js`: online saves, for a copy hosted on claude.ai. `desktop.js`: that copy as a desktop app, with `icon.png`
 - `view.js`, `textures.js`, `props.js`, `sky.js`, `daylight.js`: everything you see. `sound.js`, `music.js`, `tracks.js`: everything you hear
 - `story.js`: what the opening and ending say and show. `entrance.js`: front doors and office. `outside.js`: the front of the gym in the snow
 - `body.js`: how you and the helpers move. `people.js`: hands, arms and the helpers' bodies
@@ -61,3 +61,7 @@ Finished walls never change, because saves remember holds by number. To make the
 @mflash777 and @hd2021
 
 Built with [three.js](https://threejs.org).
+
+## License
+
+All rights reserved. You can download and play the game, but not copy, change, share or sell it without permission. See [LICENSE](LICENSE).

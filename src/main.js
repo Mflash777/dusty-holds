@@ -10,6 +10,7 @@ import { View, ROOM_COLOR, the } from './view.js';
 import { Sound } from './sound.js';
 import { Scene } from './story.js';
 import { Players, SLOTS, describe, pack, unpack, canLock } from './players.js';
+import { setUpDesktop } from './desktop.js';
 import { connect } from './cloud.js';
 
 const $ = (id) => document.getElementById(id);
@@ -564,6 +565,7 @@ async function goOnline() {
   drawStart(); const slow = setTimeout(() => { cloud = 'slow'; drawStart(); }, 10000);
   try {
     for (let i = 0; i < 100 && !window.claude?.use; i++) await new Promise((r) => setTimeout(r, 100));
+    setUpDesktop(window.claude, $('install')).catch(console.warn);
     const c = await connect(window.claude); cloud = c ? 'on' : 'lost';
     if (c) {
       players.store = c; const send = () => { save(); c.pump(true); };

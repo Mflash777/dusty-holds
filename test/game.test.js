@@ -416,3 +416,13 @@ test('when a room pays more after an update, chalk already sold there is topped 
 test('no room is a sudden wall: chalk never gets more than 3.9 times tougher from one to the next', () => {
   gym.path.slice(1).forEach((a, i) => assert.ok(a.tough / gym.path[i].tough <= 3.9, a.id));
 });
+
+test('desktop app: sets its icon and window, and elsewhere offers to install or open it', async () => {
+  globalThis.DUSTY_ICON = 'data:image/png;base64,x'; const { setUpDesktop } = await import('../src/desktop.js'), did = [], button = () => ({ hidden: true });
+  const app = { window: { setOptions: async (o) => { did.push(o); } }, app: { dock: { setIcon: async (i) => { did.push(i); } } } }, b0 = button();
+  assert.equal(await setUpDesktop({ use: async () => app }, b0), 'app'); assert.equal(did[0], globalThis.DUSTY_ICON); assert.ok(did[1].width >= 900); assert.ok(b0.hidden);
+  const page = (state) => ({ use: async () => ({ install: { state: async () => state, request: async () => 'installed', open: async () => 'opened' } }) });
+  const b1 = button(); await setUpDesktop(page('available'), b1); assert.ok(!b1.hidden); assert.match(b1.textContent, /Install/); await b1.onclick(); assert.match(b1.textContent, /Open/);
+  const b2 = button(); await setUpDesktop(page('unavailable'), b2); assert.ok(b2.hidden);
+  const b3 = button(); await setUpDesktop({ use: async () => null }, b3); assert.ok(b3.hidden); await setUpDesktop(undefined, b3); assert.ok(b3.hidden);
+});

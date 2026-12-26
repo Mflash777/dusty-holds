@@ -7,5 +7,5 @@ const code = out.outputFiles[0].text.replaceAll('</script', '<\\/script');
 const pack = (flag) => readFileSync('src/page.html', 'utf8').replace('<!--SCRIPT-->', () => `<script type="module">${flag}${code}</script>`);
 const page = pack('');
 writeFileSync('index.html', page);
-mkdirSync('online', { recursive: true }); writeFileSync('online/index.html', pack('globalThis.DUSTY_ONLINE = 1;'));
+mkdirSync('online', { recursive: true }); writeFileSync('online/index.html', pack(`globalThis.DUSTY_ONLINE = 1; globalThis.DUSTY_ICON = 'data:image/png;base64,${readFileSync('src/icon.png', 'base64')}';`));
 console.log(`index.html ${(page.length / 1e6).toFixed(2)} MB`);

@@ -9,6 +9,12 @@ export const SAVE_VERSION = 6;
 export const COMBO_TIME = 3;
 // How much of a room has to be clean before the next one can be opened.
 export const ENOUGH = 0.75;
+// From the Boulder Hall on, every quarter of a room you clean pays a bonus and teaches you its holds, so
+// you and your helpers scrub faster in there. Worked out from the clean holds, so saves need nothing new.
+export const MARKS = [0.25, 0.5, 0.75];
+const MARKS_FROM = 3; // the first three rooms go quickly enough without
+export const KNOW_HOW = 0.1;
+const MARK_BONUS = 0.06;
 export const STRETCH = 0.12; // a little give, so a hold right at the edge of your reach still counts
 export const GOLD_BONUS = 25, SILVER_BONUS = 8;
 const GEAR_BONUS = 40, FINISH_BONUS = 0.2;
@@ -92,6 +98,13 @@ export class Game {
   routeBonus(route) { return route.worth * (ROUTE_BONUS + 0.05 * route.grade) * this.stats.pay; }
 
   hardness(h) { return KINDS[h.kind].chalk * 2 * this.gym.areas[h.area].tough * this.gym.panels[h.panel].ramp; }
+  // How many quarters of a room are clean, and how much faster that makes scrubbing in it.
+  marks(area) {
+    if (area.step < MARKS_FROM) return 0;
+    const clean = area.count - this.areaLeft[area.index];
+    return MARKS.filter((m) => clean >= Math.ceil(area.count * m)).length;
+  }
+  knowHow(area) { return 1 + KNOW_HOW * this.marks(area); }
   comboBonus() { return Math.min(this.stats.comboMax, 1 + this.combo * 0.02); }
   canReach(h) { return h.need <= this.stats.reach + STRETCH; }
 
@@ -118,7 +131,7 @@ export class Game {
       const h = this.gym.holds[id];
       if (this.left[id] <= 0 || !this.unlocked[h.area]) continue;
       if (!byHelper && this.combo) this.comboClock = COMBO_TIME; // scrubbing a tough hold keeps the combo alive
-      this.left[id] = Math.max(0, this.left[id] - power * dt);
+      this.left[id] = Math.max(0, this.left[id] - power * this.knowHow(this.gym.areas[h.area]) * dt);
       if (this.left[id] === 0) this.cleaned(h, byHelper);
     }
     return 'ok';
@@ -143,6 +156,7 @@ export class Game {
     if (byHelper || this.stats.autoSell) this.gain(value);
     else { this.bag += chalk; this.bagValue += value; }
     this.remaining--;
+    const marks = this.marks(area);
     this.areaLeft[h.area]--;
     this.emit('clean', { hold: h, value, byHelper });
     if (h.route >= 0 && --this.routeLeft[h.route] === 0) {
@@ -153,6 +167,11 @@ export class Game {
       this.topGrade = Math.max(this.topGrade, route.grade);
       this.gain(bonus); this.took(area, bonus);
       this.emit('route', { route, bonus, flash, hold: h, byHelper });
+    }
+    if (this.marks(area) > marks) {
+      const bonus = area.worth * MARK_BONUS * this.stats.pay;
+      this.gain(bonus); this.took(area, bonus);
+      this.emit('mark', { area, mark: marks + 1, bonus });
     }
     if (this.areaLeft[h.area] === 0) {
       const bonus = area.worth * FINISH_BONUS * this.stats.pay;

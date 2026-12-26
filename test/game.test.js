@@ -413,6 +413,21 @@ test('when a room pays more after an update, chalk already sold there is topped 
   delete s.rates; delete s.income; const old = new Game(gym); assert.ok(old.load(JSON.stringify(s))); assert.ok(old.backPay > 0 && old.backPay < g.earned * 0.3); assert.equal(old.levels.pay, 3); assert.equal(old.remaining, g.remaining);
 });
 
+test('every quarter of a big room pays once and makes scrubbing there faster, and a save brings that back without paying again', () => {
+  const g = new Game(gym), seen = []; g.emit = (t, d) => { if (t === 'mark') seen.push([d.area.id, d.mark, d.bonus]); };
+  g.unlocked.fill(true);
+  const clean = (a, share) => { const ids = a.panels.flatMap((p) => p.holds.map((h) => h.id)); g.brush(ids.slice(0, Math.ceil(a.count * share)), 1, 1e9, true); };
+  for (const a of gym.path.slice(0, 3)) { clean(a, 0.9); assert.equal(g.knowHow(a), 1); } // the early rooms keep their pace
+  assert.equal(seen.length, 0);
+  for (const a of gym.path.slice(3)) {
+    seen.length = 0; let last = g.knowHow(a); assert.equal(last, 1);
+    for (const share of [0.25, 0.5, 0.75]) { clean(a, share); assert.ok(g.knowHow(a) > last); last = g.knowHow(a); }
+    assert.deepEqual(seen.map((m) => [m[0], m[1]]), [[a.id, 1], [a.id, 2], [a.id, 3]]); assert.ok(seen.every((m) => m[2] > 0));
+  }
+  seen.length = 0; const n = new Game(gym); n.emit = g.emit; assert.ok(n.load(g.save())); n.tick(0.1);
+  assert.equal(seen.length, 0); assert.equal(n.money, g.money); for (const a of gym.areas) assert.equal(n.knowHow(a), g.knowHow(a));
+  const h = gym.path[3].panels.flatMap((p) => p.holds).find((q) => n.left[q.id] > 1), was = n.left[h.id]; n.brush([h.id], 1, 1, true); assert.ok(Math.abs(was - n.left[h.id] - n.knowHow(gym.path[3])) < 1e-3);
+});
 test('no room is a sudden wall: chalk never gets more than 3.9 times tougher from one to the next', () => {
   gym.path.slice(1).forEach((a, i) => assert.ok(a.tough / gym.path[i].tough <= 3.9, a.id));
 });

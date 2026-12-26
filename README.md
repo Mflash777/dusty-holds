@@ -45,8 +45,6 @@ You need [Node.js](https://nodejs.org). Run `npm install` once, then:
 - `node scripts/simulate.mjs` has a bot play the whole game and prints how long everything takes
 - `node scripts/make-test-saves.mjs` writes late-game saves to `test-saves/`. Load one into an empty file from the start screen
 
-To make a Windows program: `cd desktop`, `npm install`, then `npm run package`. It appears in `desktop/dist/`. F11 is full screen. It keeps its own saves, so bring one from the browser with a save file.
-
 Where things are in `src/`:
 
 - `economy.js`: upgrade prices and what each level does. `jobs.js`: the job list. `achievements.js`: achievements

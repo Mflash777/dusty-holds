@@ -424,6 +424,7 @@ test('every quarter of a big room pays once and makes scrubbing there faster, an
     for (const share of [0.25, 0.5, 0.75]) { clean(a, share); assert.ok(g.knowHow(a) > last); last = g.knowHow(a); }
     assert.deepEqual(seen.map((m) => [m[0], m[1]]), [[a.id, 1], [a.id, 2], [a.id, 3]]); assert.ok(seen.every((m) => m[2] > 0));
   }
+  for (let i = 0; i < 40; i++) g.tick(0.1); // let achievements and jobs pay out first
   seen.length = 0; const n = new Game(gym); n.emit = g.emit; assert.ok(n.load(g.save())); n.tick(0.1);
   assert.equal(seen.length, 0); assert.equal(n.money, g.money); for (const a of gym.areas) assert.equal(n.knowHow(a), g.knowHow(a));
   const h = gym.path[3].panels.flatMap((p) => p.holds).find((q) => n.left[q.id] > 1), was = n.left[h.id]; n.brush([h.id], 1, 1, true); assert.ok(Math.abs(was - n.left[h.id] - n.knowHow(gym.path[3])) < 1e-3);

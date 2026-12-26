@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { buildGym, canSell, DROPS, HALL, DESK, ENTRANCE, KEY, EYE, GEAR, KINDS, PARTITIONS, ROOM, ROOMS, DOOR, DOORS, roomAt, groundY, hitWall, hitCorner, keepOut, relief } from './gym.js';
+import { buildGym, canSell, DROPS, HALL, DESK, ENTRANCE, KEY, EYE, GEAR, KINDS, PARTITIONS, ROOM, ROOMS, DOOR, DOORS, roomAt, groundY, nextDoor, hitWall, hitCorner, keepOut, relief } from './gym.js';
 import { TRACKS, owned, nextTrack } from './tracks.js';
 import { walk } from './body.js';
 import { UPGRADES, TOOLS, TROPHY_PAY, MAX_GRADE, gradeFor, gearFor, lockedBy, keptBy } from './economy.js';
 import { ACHIEVEMENTS } from './achievements.js';
 import { icon } from './icons.js';
-import { Game, COMBO_TIME, STRETCH, GOLD_BONUS, SILVER_BONUS } from './game.js';
+import { Game, COMBO_TIME, STRETCH, GOLD_BONUS, SILVER_BONUS, MARKS, KNOW_HOW, ENOUGH } from './game.js';
 import { View, ROOM_COLOR, the } from './view.js';
 import { Sound } from './sound.js';
 import { Scene } from './story.js';
@@ -38,13 +38,14 @@ const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ` : '') + `${Math.f
 
 const gym = buildGym(), game = new Game(gym), sound = new Sound();
 const players = new Players(store);
-let view, file = null, warned = false; // file: the player and slot being played, { id, slot }
+let view, file = null, warned = false, kept = false; // file: the player and slot being played, { id, slot }. kept: the last save worked
 function save() {
   if (!file) return;
   if (!players.mine(file.id, file.slot)) { // opened again somewhere else: that window has the newer progress
     file = null; setMode('start'); say('This file was opened in another window or on another computer, so this one stopped saving. Play in that one, or open the file again here.'); return;
   }
-  if (!players.keep(file.id, file.slot, game.save()) && !warned) { warned = true; toast(online ? 'Not saving online right now' : 'Your browser is not saving', 'Download your save file from the pause menu', 'var(--red)', 'lock'); }
+  kept = players.keep(file.id, file.slot, game.save());
+  if (!kept && !warned) { warned = true; toast(online ? 'Not saving online right now' : 'Your browser is not saving', 'Download your save file from the pause menu', 'var(--red)', 'lock'); }
 }
 
 const me = { x: 0, z: 24.5, y: 0, vy: 0, vx: 0, vz: 0, yaw: Math.PI, pitch: 0, bob: 0, cam: 0 };
@@ -71,13 +72,15 @@ function pop(h, text, metal) {
 }
 
 let helperToast = -1e9, bannerOff = 0;
-// The big one: a whole route is clean.
-function banner({ route, bonus, flash }) {
-  const b = $('banner'), t = make('div'), pay = make('div', 'pay', '+' + cash(bonus));
-  t.append(make('b', '', flash ? 'Route flashed!' : 'Route clean!'), make('span', '', flash ? `${route.name}, one combo, bonus x1.5` : route.name));
-  const g = make('div', 'grade', 'V' + route.grade); g.style.background = hex(route.color);
-  b.replaceChildren(g, t, pay); b.hidden = false; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
-  clearTimeout(bannerOff); bannerOff = setTimeout(() => { b.hidden = true; }, 3200);
+// The big ones: a whole route, a quarter of a room, or a whole room. A bigger one is never pushed out by a smaller one.
+let bannerSize = 0;
+function banner(label, color, title, text, bonus, size = 0) {
+  if (!$('banner').hidden && size < bannerSize) return;
+  const b = $('banner'), t = make('div'), pay = make('div', 'pay', '+' + cash(bonus)); bannerSize = size;
+  t.append(make('b', '', title), make('span', '', text));
+  const g = make('div', 'grade'); g.style.background = color; if (label.startsWith('<')) g.innerHTML = label; else g.textContent = label;
+  b.replaceChildren(g, t, pay); b.classList.toggle('big', size > 1); b.hidden = false; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
+  clearTimeout(bannerOff); bannerOff = setTimeout(() => { b.hidden = true; }, [3200, 5000, 7500][size]);
 }
 
 let dirtyAreas = true;
@@ -86,15 +89,16 @@ game.emit = (type, d) => {
   if (type === 'clean') {
     const h = d.hold; view.setChalk(h.id); dirtyAreas = true;
     if (d.byHelper) { view.dust(h, 2); return; }
-    view.popHold(h); view.dust(h, 6, 1.1); view.sparkle(h, h.color, 9); sound.pop(game.combo, h.r); pop(h, '+' + cash(d.value), h.gold ? 'gold' : h.silver ? 'silver' : '');
+    view.popHold(h); view.flash(h.id); view.dust(h, 6, 1.1); view.sparkle(h, h.color, 9); sound.pop(game.combo, h.r, game.levels.tool); pop(h, '+' + cash(d.value), h.gold ? 'gold' : h.silver ? 'silver' : '');
     if (h.gold) { sound.gold(); view.sparkle(h, 0xffd451, 40); toast('Golden hold!', `Worth ${GOLD_BONUS} times the usual: ${cash(d.value)}`, 'var(--yellow)', 'star'); }
     if (h.silver) { sound.silver(); view.sparkle(h, 0xe6eef5, 26); toast('Silver hold', `Worth ${SILVER_BONUS} times the usual: ${cash(d.value)}`, 'var(--silver)', 'silver'); }
   }
   if (type === 'gear') { sound.gold(); toast(GEAR[d.hold.gear], `Found behind the chalk. ${game.gear.length} of ${gym.gearCount} lost items. Reward: ${cash(d.bonus)}`, 'var(--purple)', 'gift'); }
-  if (type === 'area-done') { sound.big(); toast(`${d.area.name} is spotless`, `Finishing bonus: ${cash(d.bonus)}`, 'var(--green)', 'sparkle'); }
+  if (type === 'mark') { sound.mark(d.mark); banner(MARKS[d.mark - 1] * 100 + '%', ROOM_COLOR[d.area.id], `${d.area.name}: ${['a quarter', 'half', 'three quarters'][d.mark - 1]} clean`, `You know these holds now. You and your helpers scrub ${Math.round(KNOW_HOW * 100 * d.mark)}% faster in here`, d.bonus, 1); }
+  if (type === 'area-done') { sound.spotless(); view.celebrate(d.area); banner(icon('sparkle'), ROOM_COLOR[d.area.id], `${d.area.name} is spotless!`, `All ${d.area.count.toLocaleString()} holds, clean. ${gym.areas.filter((a) => !game.areaLeft[a.index]).length} of ${gym.areas.length} rooms done`, d.bonus, 2); }
   if (type === 'route') {
     if (d.byHelper) { if (performance.now() - helperToast > 9000) { helperToast = performance.now(); toast(`Helpers finished ${d.route.name}`, `V${d.route.grade} route bonus: ${cash(d.bonus)}`, hex(d.route.color), 'route'); } }
-    else { sound.route(d.flash); for (const id of d.route.holds) { view.sparkle(gym.holds[id], d.route.color, 6); view.popHold(gym.holds[id]); } banner(d); }
+    else { sound.route(d.flash); d.route.holds.forEach((id, i) => { view.sparkle(gym.holds[id], d.route.color, 6); view.popHold(gym.holds[id]); view.flash(id, i * 0.13); }); banner('V' + d.route.grade, hex(d.route.color), d.flash ? 'Route flashed!' : 'Route clean!', d.flash ? `${d.route.name}, one combo, bonus x1.5` : d.route.name, d.bonus); }
   }
   if (type === 'job') { sound.buy(); toast('Job done', `${d.job.text}. Paid ${cash(d.job.pay)}`, 'var(--orange)', d.job.icon); }
   if (type === 'sell') { sound.sell(); if (!game.stats.autoSell) toast(`Sold for ${cash(d.value)}`, 'Press Q to spend it', 'var(--green)', 'pay'); }
@@ -142,7 +146,7 @@ function setMode(m) {
   if (m === 'trophies') { drawTrophies(); $('closetrophies').focus(); }
   if (m === 'pause') { const p = players.list().find((q) => q.id === file?.id); $('whose').textContent = p ? `${p.name}, file ${file.slot}${lasting ? '' : '. Not kept when this tab closes: download it first'}` : ''; drawStats($('stats')); $('season2').hidden = !game.free; }
   if (m === 'win') drawStats($('winstats'));
-  if (m !== 'start') { save(); if (m === 'pause' || m === 'win') dispatchEvent(new Event('dusty-save')); }
+  if (m !== 'start') { save(); if (m === 'pause') $('saved').textContent = !file ? '' : kept ? (online ? 'Progress saves online by itself' : 'Progress saved just now') : 'Not saving. Download your save file'; if (m === 'pause' || m === 'win') dispatchEvent(new Event('dusty-save')); }
 }
 // ---- credits: they roll up once, then the end screen ----
 const ROLL = 20; let rolled = 0; // seconds from first line in to last line out
@@ -183,11 +187,15 @@ function drawStats(t) {
 
 // ---- the upgrade wall ----
 const x2 = (n) => 'x' + (n < 10 ? n.toFixed(2) : n < 1000 ? n.toFixed(0) : cash(n).slice(1));
-const SHOW = { // colour, and the number each upgrade changes
-  bristles: ['red', (q) => x2(q.power)], size: ['blue', (q) => (q.radius * 200).toFixed(0) + ' cm'], pay: ['green', (q) => x2(q.pay)], bag: ['orange', (q) => q.bag.toFixed(0) + ' chalk'],
-  shoes: ['purple', (q) => q.speed.toFixed(1) + ' m/s'], pole: ['teal', (q) => 'V' + q.grade], hose: ['teal', (q) => 'V' + q.grade], rhythm: ['yellow', (q) => x2(q.comboMax)], helpers: ['pink', (q) => String(q.helpers)],
-  training: ['blue', (q) => x2(q.helperPower * 4)], chute: ['green', (q) => (q.autoSell ? 'On' : 'Off')],
+const YOU = 'You', BOTH = 'You and helpers', CREW = 'Helpers';
+const SHOW = { // colour, the number each upgrade changes, what one more level gains you, and who it helps
+  bristles: ['red', (q) => x2(q.power), ['power', 'scrub speed'], BOTH], size: ['blue', (q) => (q.radius * 200).toFixed(0) + ' cm', ['radius', 'width'], YOU], pay: ['green', (q) => x2(q.pay), ['pay', 'for all chalk'], BOTH], bag: ['orange', (q) => q.bag.toFixed(0) + ' chalk', ['bag', 'room'], YOU],
+  shoes: ['purple', (q) => q.speed.toFixed(1) + ' m/s', ['speed', 'walking'], BOTH], pole: ['teal', (q) => 'V' + q.grade, ['power', 'scrub speed'], BOTH], hose: ['teal', (q) => 'V' + q.grade, ['power', 'scrub speed'], BOTH], rhythm: ['yellow', (q) => x2(q.comboMax), ['comboMax', 'top combo pay'], YOU], helpers: ['pink', (q) => String(q.helpers), ['helpers', 'crew'], CREW],
+  training: ['blue', (q) => x2(q.helperPower * 4), ['helperPower', 'helper speed'], CREW], chute: ['green', (q) => (q.autoSell ? 'On' : 'Off'), null, YOU],
 };
+const GROUPS = [['Scrubbing', ['bristles', 'size', 'pole', 'hose', 'shoes']], ['Money', ['pay', 'rhythm', 'bag', 'chute']], ['Helpers', ['helpers', 'training']]];
+const gain = (id, then) => { const g = SHOW[id][2]; if (!g) return 'No more trips'; const [k, what] = g, was = game.stats[k]; return was ? `+${Math.round((then[k] / was - 1) * 100)}% ${what}` : 'Your first helper'; };
+const forSale = () => UPGRADES.filter((u) => game.price(u.id) < Infinity);
 const priceText = (p) => (p === Infinity ? 'Maxed' : p === 0 ? 'Free' : cash(p));
 let shopKey = '';
 function drawShop() {
@@ -198,16 +206,21 @@ function drawShop() {
   if (key !== shopKey) {
     shopKey = key;
     const focus = document.activeElement?.dataset?.id;
-    $('list').replaceChildren(...UPGRADES.filter((u) => u.id !== 'tool' && u.id !== (game.levels.tool < 3 ? 'hose' : 'pole')).map((u) => {
-      const l = game.levels[u.id], p = game.price(u.id), can = p <= game.money, lock = lockedBy(u.id, game.levels), max = p === Infinity && !lock, [color, show] = SHOW[u.id];
+    const card = (u) => {
+      const l = game.levels[u.id], p = game.price(u.id), can = p <= game.money, lock = lockedBy(u.id, game.levels), max = p === Infinity && !lock, [color, show, , who] = SHOW[u.id], next = max || lock ? null : game.statsWith({ [u.id]: l + 1 });
       const b = make('button', `up ${can ? 'can' : ''} ${max ? 'max' : ''}`); b.dataset.id = u.id; b.title = u.blurb; b.setAttribute('aria-disabled', !can);
-      const now = show(game.stats), then = max || lock ? '' : show(game.statsWith({ [u.id]: l + 1 }));
+      const now = show(game.stats), then = next ? show(next) : '';
+      const fx = make('span', 'fx', lock || (max ? now : `${now} to ${then}`)); if (next) fx.append(make('span', 'gain', gain(u.id, next)));
       const pips = make('div', 'pips'); for (let i = 0; i < u.max; i++) pips.append(make('i', i < l ? 'on' : ''));
-      b.append(blob(u.id, `var(--${color})`), make('b', '', u.name), make('span', 'fx', lock || (max ? now : `${now} to ${then}`)), pips, make('span', 'price', lock ? 'Locked' : priceText(p)));
-      b.setAttribute('aria-label', `${u.name}. ${u.blurb}. Level ${l} of ${u.max}. ${lock || priceText(p)}`);
+      b.append(blob(u.id, `var(--${color})`), make('b', '', u.name), fx, make('span', 'who', who), pips, make('span', 'price', lock ? 'Locked' : priceText(p)));
+      b.setAttribute('aria-label', `${u.name}. ${u.blurb}. Helps: ${who}. Level ${l} of ${u.max}. ${lock || priceText(p)}`);
       b.onclick = () => purchase(() => game.buy(u.id));
       const cell = make('div', 'cell'), s = sellButton(u.id, u.name); cell.append(b); if (s) cell.append(s);
       return cell;
+    };
+    $('list').replaceChildren(...GROUPS.map(([name, ids]) => {
+      const box = make('section', 'group'), head = make('h3', '', name), grid = make('div', 'cards'); if (name === 'Helpers') { const s = make('span'); s.id = 'crewdone'; head.append(s); }
+      grid.append(...ids.filter((id) => id !== (game.levels.tool < 3 ? 'hose' : 'pole')).map((id) => card(UPGRADES.find((u) => u.id === id)))); box.append(head, grid); return box;
     }));
     const t = game.levels.tool, tool = TOOLS[t + 1], tp = game.price('tool'), wait = lockedBy('tool', game.levels);
     $('track').replaceChildren(...TOOLS.map((q, i) => { const e = blob('tool' + i, ''); e.style.removeProperty('--c'); e.classList.toggle('on', i <= t); e.classList.toggle('now', i === t); e.title = q.name; return e; }));
@@ -216,6 +229,9 @@ function drawShop() {
     offer($('next'), a ? ['door', ROOM_COLOR[a.id]] : ['sparkle', 'var(--green)'], a ? `Open ${the(a.name)}` : 'Every room is open', a ? (wait1 ? `Clean ${wait1.toLocaleString()} more in ${the(game.before(a).name)} first` : `${a.count.toLocaleString()} holds, V${a.grades[0]} to V${a.grades[1]}`) : 'Now clean them all', ap, () => game.unlockNext(), !!wait1);
     if (focus) document.querySelector(`#shop [data-id="${focus}"]`)?.focus();
   }
+  // These move all the time, so they are filled in without rebuilding: how close you are to each price, and what the crew has done.
+  for (const b of document.querySelectorAll('#list .up:not(.can):not(.max)')) { const p = game.price(b.dataset.id); b.style.setProperty('--have', p < Infinity ? Math.min(100, (game.money / p) * 100) + '%' : '0%'); }
+  $('crewdone').textContent = game.helped ? `have cleaned ${game.helped.toLocaleString()} holds, ${Math.round((game.helped / Math.max(1, game.scrubbed)) * 100)}% of the work` : 'clean by themselves, wherever is easiest';
   drawMap();
 }
 function offer(b, pic, title, text, price, buy, shut = false) {
@@ -279,7 +295,7 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-$('c').addEventListener('mousedown', (e) => { if (mode === 'play' && e.button === 0) { mouse = true; if (!document.pointerLockElement) lock(); } });
+$('c').addEventListener('mousedown', (e) => { if (mode === 'play' && e.button === 0) { mouse = true; if (!document.pointerLockElement) lock(); if (aim?.state === 'high' || aim?.state === 'far' || game.bagFull()) sound.no(); } });
 addEventListener('mouseup', () => { mouse = false; });
 addEventListener('mousemove', (e) => {
   if (mode !== 'play') return;
@@ -524,7 +540,10 @@ function hud(dt) {
   hudClock = 0.08;
   const at = gym.areas.find((a) => a.id === roomAt(me.x, me.z).id) ?? gym.path.at(-1), s = game.stats;
   $('left').textContent = game.remaining.toLocaleString();
-  $('where').textContent = game.remaining === 0 ? 'Every hold is clean' : `holds to go, ${game.areaLeft[at.index].toLocaleString()} in ${the(at.name).replace('The ', 'the ')}`;
+  const left = game.areaLeft[at.index], part = 1 - left / at.count, after = game.nextArea(), gate = after && game.before(after) === at;
+  $('where').textContent = game.remaining === 0 ? 'Every hold is clean' : 'holds to go in the whole gym';
+  $('room').classList.toggle('done', !left); $('roomname').textContent = at.name; $('roomleft').textContent = !left ? 'Spotless' : `${left.toLocaleString()} left`; $('roombar').style.width = part * 100 + '%';
+  $('roomnext').textContent = !left ? '' : gate && part < ENOUGH ? `${Math.floor(part * 100)}% clean. ${after.name} can open at ${ENOUGH * 100}%` : `${Math.floor(part * 100)}% clean`;
   $('gymbar').style.width = (1 - game.remaining / gym.holds.length) * 100 + '%';
   $('money').textContent = cash(game.money); $('wallet').classList.toggle('full', full);
   $('fill').setAttribute('transform', `translate(0 ${s.autoSell ? 30 : 84 - 58 * Math.min(1, game.bag / s.bag)})`);
@@ -540,16 +559,53 @@ function hud(dt) {
   if (game.combo > 2) { $('combon').textContent = game.combo; $('combox').textContent = `x${game.comboBonus().toFixed(2)} money`; $('ring').setAttribute('stroke-dashoffset', 176 * (1 - game.comboClock / COMBO_TIME)); }
   if (kitTool !== game.levels.tool) { kitTool = game.levels.tool; $('kiti').innerHTML = icon('tool' + kitTool); }
   drawRoute();
-  const next = game.nextArea(), canBuy = UPGRADES.some((u) => game.price(u.id) <= game.money);
+  // Always something to work towards: what you can buy now, or how close the cheapest upgrade is.
+  const sale = forSale(), able = sale.filter((u) => game.price(u.id) <= game.money).length, cheap = sale.reduce((a, b) => (!a || game.price(b.id) < game.price(a.id) ? b : a), null);
+  $('kit').classList.toggle('can', able > 0); $('goal').hidden = !cheap;
+  if (cheap) { const p = game.price(cheap.id); $('goalt').textContent = able ? `${able} upgrade${able > 1 ? 's' : ''} ready` : `${cheap.id === 'tool' ? TOOLS[game.levels.tool + 1].name : cheap.name}, ${cash(p)}`; $('goalb').style.width = able ? '100%' : (game.money / p) * 100 + '%'; }
+  goTo = findGuide();
+  const next = game.nextArea(), canBuy = able > 0;
   $('hint').textContent = atKey() ? 'Press E to take the key' : atExit() ? (game.key ? 'Press E to unlock the doors' : 'Locked until January. The spare key is in the office behind The Tower')
     : doorNear === 'office' ? `Locked. Opens when all ${gym.holds.length.toLocaleString()} holds are clean`
     : doorNear ? (next.id !== doorNear ? `Open ${the(next.name)} first` : game.short(next) ? `Clean ${game.short(next).toLocaleString()} more holds in ${the(game.before(next).name)} to open this` : game.areaPrice(next) <= game.money ? `Press E to open ${the(next.name)}${game.areaPrice(next) < next.cost ? ' for all the money you have' : ''}` : `${next.name} costs ${cash(game.areaPrice(next))}. Short? Press Q and sell an upgrade`)
-    : full ? `Bag full. Sell at the ${roomAt(me.x, me.z).id === 'front' ? 'front desk' : 'green chalk drop in this room'}` : aim?.state === 'high' && mouse ? tooHigh()
+    : full ? `Bag full. Sell at the ${roomAt(me.x, me.z).id === 'front' ? 'front desk' : 'green chalk drop in this room'}` : aim?.state === 'high' && (mouse || auto) ? tooHigh() : aim?.state === 'far' && mouse ? 'Too far. Walk up to the wall'
+    : game.sales === 0 && game.scrubbed >= 10 && game.bagValue ? 'Follow the green marker and sell your chalk'
     : canBuy && game.time < 900 && !game.bagValue ? 'You can afford an upgrade. Press Q' : game.scrubbed < 1 ? 'Hold click on a chalky hold, or press F to scrub by itself' : '';
 }
 function tooHigh() {
   const need = aim.need;
   return need > game.stats.reach + STRETCH ? `Out of reach. You need ${gearFor(Math.min(MAX_GRADE, gradeFor(need)))}` : 'Too far. Step closer';
+}
+// A marker for the one place worth walking to now, or null: somewhere to sell, a door you can pay for, or the last holds in a room.
+const FEW = 12; let goTo = null;
+function findGuide() {
+  const here = roomAt(me.x, me.z), room = gym.areas.find((a) => a.id === here.id), next = game.nextArea();
+  const spot = (x, y, z, pic, text, color, to = here.id) => { // in another room: point at the door that leads there
+    const via = to !== here.id;
+    if (via) { const d = nextDoor(here.id, to); if (!d) return null; x = d.x; z = d.z; y = 2.4 + groundY(me.x, me.z); }
+    return { x, y, z, pic, text, color, via };
+  };
+  if (game.remaining === 0) return game.free ? null : game.key ? spot(ENTRANCE.x, 2.3, HALL.z, 'door', 'Front doors', 'var(--yellow)', 'front') : spot(KEY.x, 1.6, KEY.z, 'key', 'The key', 'var(--yellow)', 'office');
+  if (game.bagFull() || (game.sales === 0 && game.scrubbed >= 10 && game.bagValue > 0)) { const d = DROPS.find((q) => q.room === here.id) ?? DESK; return spot(d.x, here.y + 1.9, d.z, 'bag', 'Sell chalk', 'var(--green)', d.room ?? 'front'); }
+  if (next && !game.short(next) && game.areaPrice(next) <= game.money) { const d = DOORS.find((q) => q.b === next.id); return spot(d.x, 2.6, d.z, 'door', `Open ${the(next.name).replace('The ', 'the ')}`, ROOM_COLOR[next.id], d.a); }
+  if (!room) return null;
+  const n = game.areaLeft[room.index];
+  if (n === 0) { const a = gym.path.find((q) => game.unlocked[q.index] && game.areaLeft[q.index]); return a ? spot(0, 0, 0, 'hold', a.name, ROOM_COLOR[a.id], a.id) : null; }
+  if (n > FEW) return null;
+  let best = null, bd = Infinity;
+  for (const p of room.panels) for (const h of p.holds) if (game.left[h.id] > 0 && game.canReach(h)) { const d = (h.x - me.x) ** 2 + (h.z - me.z) ** 2; if (d < bd) { bd = d; best = h; } }
+  return best && spot(best.x, best.y + 0.3, best.z, 'hold', n === 1 ? 'Last hold in here' : `Last ${n} in here`, 'var(--yellow)');
+}
+const guideAt = new THREE.Vector3();
+function drawGuide() {
+  const e = $('guide'), far = goTo && Math.hypot(goTo.x - me.x, goTo.z - me.z);
+  e.hidden = !goTo || far < 1.6; if (e.hidden) return;
+  if (e.dataset.pic !== goTo.pic) { e.dataset.pic = goTo.pic; $('guidei').innerHTML = icon(goTo.pic); }
+  $('guidet').textContent = goTo.text; $('guided').textContent = goTo.via ? 'this way' : `${Math.round(far)} m`; $('guidei').style.setProperty('--c', goTo.color);
+  const v = guideAt.set(goTo.x, goTo.y, goTo.z).applyMatrix4(view.camera.matrixWorldInverse), behind = v.z > -0.1, w = innerWidth, h = innerHeight; let x, y;
+  if (behind) { x = v.x < 0 ? 0 : w; y = h / 2; } else { v.applyMatrix4(view.camera.projectionMatrix); x = ((v.x + 1) / 2) * w; y = ((1 - v.y) / 2) * h; }
+  const cx = Math.max(110, Math.min(w - 110, x)), cy = Math.max(170, Math.min(h - 190, y)), off = behind || Math.abs(cx - x) > 1;
+  e.classList.toggle('left', off && x < w / 2); e.classList.toggle('right', off && x >= w / 2); e.style.transform = `translate(${cx.toFixed(1)}px, ${cy.toFixed(1)}px) translate(-50%, -100%)`;
 }
 let kitTool = -1, routeKey = '';
 // The card for the route under your brush: grade, name and one dot per hold, bottom to top.
@@ -583,14 +639,14 @@ function step(dt) {
     const on = scrub(dt);
     game.tick(dt);
     if (!game.stats.autoSell && game.bagValue > 0 && canSell(me.x, me.z)) game.sell();
-    findDoor(); view.mood(dt, me.x, me.z); view.drawTool(dt, aim, on, swing); hud(dt);
+    findDoor(); view.mood(dt, me.x, me.z); view.drawTool(dt, aim, on, swing); view.motes(dt); hud(dt); drawGuide();
   } else if (mode === 'shop') { game.tick(dt); drawShop(); hud(dt); }
   else if (mode === 'credits') roll(dt);
   else if (mode === 'scene') { const c = view.camera.position; view.mood(dt, c.x, Math.min(35, c.z)); scene?.step(dt); }
   else if (mode === 'start') {
     idle += dt * 0.06; const c = view.camera; c.position.set(Math.sin(idle) * 19, 4.2, Math.cos(idle) * 9 + 14); c.lookAt(Math.sin(idle * 0.7) * 24, 3.4, -30); view.ring.visible = false;
   }
-  view.daylight(scene ? scene.time : game.time); view.entrance.step(dt, game.key); view.moveDoors(dt); view.stepPops(dt); view.drawPeople(mode === 'play' || mode === 'shop' ? dt : 0, !scene && mode !== 'start'); view.stepParticles(dt);
+  view.daylight(scene ? scene.time : game.time); view.entrance.step(dt, game.key); view.moveDoors(dt); view.stepPops(dt); view.stepFlashes(dt); view.stepDust(dt); view.drawPeople(mode === 'play' || mode === 'shop' ? dt : 0, !scene && mode !== 'start'); view.stepParticles(dt);
   { const a = game.nextArea(), now = a && !game.short(a) ? a.id : null; if (now !== ready) { if (now && file && readyFor === file) toast(`${a.name} can be opened`, `You cleaned enough of ${the(game.before(a).name)}. It costs ${cash(a.cost)}`, ROOM_COLOR[now], 'door'); ready = now; readyFor = file; view.refreshAreas(); } readyFor = file; }
   if ((areaClock -= dt) < 0 && dirtyAreas) { areaClock = 1; dirtyAreas = false; for (const p of view.areaPaint) p(); }
   if ((saveClock += dt) > 5 && mode !== 'start') { saveClock = 0; save(); }

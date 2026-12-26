@@ -1,0 +1,8 @@
+{
+  "name": "dusty-holds",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "test": "node --test", "simulate": "node scripts/simulate.mjs" },
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

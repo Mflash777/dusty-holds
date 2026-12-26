@@ -110,20 +110,36 @@ function holdMaterial(glow, finish = 'grit') {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChalk=aChalk; vGold=aGold; vLocal=position; vSeed=fract(instanceMatrix[3].x*7.13+instanceMatrix[3].y*3.7)*40.;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uGlow; varying float vChalk; varying float vGold; varying vec3 vLocal; varying float vSeed;${NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        float flash = clamp(-vChalk, 0., 1.), washed = 1.-smoothstep(0., .04, vChalk); // below zero: just came clean, and lit up for a moment
         vec3 lp = vLocal*3.2+vSeed;
         float n = vnoise(lp)*.6+vnoise(lp*2.7)*.4;
         float chalkMask = smoothstep(0., .3, vChalk*1.4-n-.95*(1.-smoothstep(.06,.5,vLocal.z)))*.84; // chalk cakes where hands go, so the rim shows the route's colour
         float bolt = smoothstep(.15,.12,length(vLocal.xy))*step(.02,vLocal.z);
         ${F.code}
+        diffuseColor.rgb *= 1.+.1*washed;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86,.86,.84)*(.88+.16*vnoise(lp*5.)), chalkMask);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), bolt*(1.-.55*chalkMask));`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor,.24,vGold), 1., chalkMask);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor*(1.-.3*washed),.24,vGold), 1., chalkMask);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vGold*(1.-chalkMask);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec3 q=vLocal*26.+vSeed; normal = normalize(normal+(vec3(vnoise(q),vnoise(q+17.),vnoise(q+31.))-.5)*mix(${F.bump.toFixed(2)},.55,chalkMask)*(1.-vGold*.7)); }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb*(uGlow*pow(1.-vChalk,3.)+vGold*.25*(1.-chalkMask));');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb*(uGlow*pow(1.-max(vChalk,0.),3.)+vGold*.25*(1.-chalkMask)) + (diffuseColor.rgb*.9+.12)*flash;');
   };
   m.customProgramCacheKey = () => 'hold-' + finish;
+  return m;
+}
+
+// Climbing chalk that settles on walls and mats, in patches. aDust runs from 1 (untouched) to 0 (every hold on that wall is clean).
+function dustable(m, most) {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aDust; varying float vDust; varying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDust=aDust; vAt=position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vDust; varying vec3 vAt;${NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float dust = smoothstep(0., .5, vDust*1.4-vnoise(vAt*.9)*.6-vnoise(vAt*3.1)*.4)*${most.toFixed(2)};
+        diffuseColor.rgb = mix(diffuseColor.rgb*(1.12-.12*vDust), vec3(.66,.65,.62), dust);`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor*(.72+.28*vDust), 1., dust);');
+  };
+  m.customProgramCacheKey = () => 'dust-' + most;
   return m;
 }
 
@@ -175,6 +191,9 @@ export class View {
     const id = roomAt(x, z).id, m = MOOD[id], k = 1 - Math.exp(-dt * 3.5);
     const b = this.base; b.hemi += (m.hemi - b.hemi) * k; b.open += ((m.open ?? 1) - b.open) * k;
     b.env += (m.env - b.env) * k;
+    // A cleaner room is a brighter one, and it glows for a moment when it is finished.
+    const a = this.gym.areas.find((q) => q.id === id), clean = a ? 1 - this.game.areaLeft[a.index] / a.count : 1;
+    this.clean = (this.clean ?? clean) + (clean - (this.clean ?? clean)) * k; this.cheer = Math.max(0, (this.cheer ?? 0) - dt / 3.5);
     if (this.room !== id) {
       if (this.lamps.every((l) => l.intensity < 1.5)) { this.room = id; this.lamps.forEach((l, i) => { const q = m.lamps[i]; if (q) { l.position.set(q[0], q[1], q[2]); l.color.setHex(q[3]); } }); }
       else this.lamps.forEach((l) => { l.intensity *= Math.exp(-dt * 9); });
@@ -185,7 +204,7 @@ export class View {
   // MOOD.open says how much of a room's light comes from outside.
   daylight(time) {
     const { day, dusk } = this.outside.set(time), b = this.base, night = (1 - day) * b.open;
-    const dim = this.dim ?? 1; // the lights flicker in the opening scene
+    const dim = (this.dim ?? 1) * (1 + 0.16 * (this.clean ?? 0) + 0.4 * Math.sin(Math.min(1, this.cheer ?? 0) * Math.PI) ** 2); // this.dim: the lights flicker in the opening scene
     this.hemi.intensity = b.hemi * (1 - 0.45 * night) * dim; this.scene.environmentIntensity = b.env * (1 - 0.4 * night) * dim;
     this.hemi.color.setHex(0xeaf1f7).lerp(tint.setHex(0x8fa8dc), night * 0.7).lerp(tint.setHex(0xffb98a), dusk * 0.45 * b.open);
     for (const q of this.banks) { q.l.intensity = q.power * (0.36 + 0.64 * day) * dim; q.l.color.copy(q.day).lerp(tint.setHex(0xffd9a6), 1 - day).lerp(tint.setHex(0xff9a5c), dusk * 0.4); }
@@ -372,17 +391,23 @@ export class View {
   }
 
   walls() {
-    const mat = new THREE.MeshStandardMaterial({ ...T.vinyl('#26364d'), roughness: 0.55 });
+    const mat = dustable(new THREE.MeshStandardMaterial({ ...T.vinyl('#26364d'), roughness: 0.55 }), 0.34);
+    this.dusty = []; // { panels, runs: [attribute, first, count], now }: the dust on each piece follows how clean those panels are
+    const settle = (attr, first, count, panels) => { const key = panels.map((p) => p.index).join(), d = this.dusty.find((q) => q.key === key) ?? this.dusty[this.dusty.push({ key, panels, runs: [], now: 1 }) - 1]; d.runs.push([attr, first, count]); };
     const ply = new THREE.MeshStandardMaterial({ color: 0xa98458, roughness: 0.85, side: THREE.DoubleSide });
     const build = (tris, material, cast = true) => { // tris: [three points, three uvs, colour]
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(tris.flatMap((t) => t[0].flat()), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(tris.flatMap((t) => t[1].flat()), 2));
       if (tris[0][2]) g.setAttribute('color', new THREE.Float32BufferAttribute(tris.flatMap((t) => [t[2], t[2], t[2]].flatMap((c) => [c.r, c.g, c.b])), 3));
+      if (tris[0][3]) {
+        const attr = new THREE.Float32BufferAttribute(new Float32Array(tris.length * 3).fill(1), 1); g.setAttribute('aDust', attr);
+        for (let i = 0, j; i < tris.length; i = j) { for (j = i; tris[j]?.[3] === tris[i][3]; j++); settle(attr, i * 3, (j - i) * 3, [tris[i][3]]); }
+      }
       g.computeVertexNormals(); return this.mesh(g, material, 0, 0, 0, cast);
     };
     const quad = (a, b, c, d) => [[[a, b, c], [[0, 0], [1, 0], [1, 1]]], [[a, c, d], [[0, 0], [1, 1], [0, 1]]]];
     this.gym.areas.forEach((area) => {
-      const paint = new THREE.MeshStandardMaterial({ ...T.plywood(PAINT[area.id]), roughness: 0.9, vertexColors: true });
+      const paint = dustable(new THREE.MeshStandardMaterial({ ...T.plywood(PAINT[area.id]), roughness: 0.9, vertexColors: true }), area.id === 'night' ? 0.2 : 0.42), under1 = []; // under1: the panels above each pad
       const facets = [], body = [], pads = [], plain = new THREE.Color(1, 1, 1), rand = T.rng(500 + area.index);
       // Accents multiply the paint underneath, so divide that out to get the colour we asked for.
       const under = new THREE.Color(PAINT[area.id].base), tint = ACCENT[area.id].map((h) => { const c = new THREE.Color(h); return new THREE.Color(Math.min(2.2, c.r / under.r), Math.min(2.2, c.g / under.g), Math.min(2.2, c.b / under.b)); });
@@ -393,9 +418,9 @@ export class View {
         for (let j = 0; j + 1 < p.vs.length; j++) for (let i = 0; i + 1 < p.us.length; i++) {
           const c = [[p.us[i], p.vs[j]], [p.us[i + 1], p.vs[j]], [p.us[i + 1], p.vs[j + 1]], [p.us[i], p.vs[j + 1]]], at = [p.out[j][i], p.out[j][i + 1], p.out[j + 1][i + 1], p.out[j + 1][i]];
           const point = (k) => [0, 1, 2].map((q) => [p.x, p.y, p.z][q] + p.right[q] * c[k][0] + p.up[q] * c[k][1] + p.normal[q] * at[k]);
-          for (const t of p.flip[j][i] ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]]) (p.board ? boardTris : facets).push([t.map(point), t.map((k) => c[k]), p.board ? undefined : own((c[t[0]][0] + c[t[1]][0] + c[t[2]][0]) / 3, (c[t[0]][1] + c[t[1]][1] + c[t[2]][1]) / 3)]);
+          for (const t of p.flip[j][i] ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]]) (p.board ? boardTris : facets).push([t.map(point), t.map((k) => c[k]), p.board ? undefined : own((c[t[0]][0] + c[t[1]][0] + c[t[2]][0]) / 3, (c[t[0]][1] + c[t[1]][1] + c[t[2]][1]) / 3), p]);
         }
-        if (p.board) build(boardTris, new THREE.MeshStandardMaterial({ ...T.plywood(PAINT[p.board]), roughness: 0.9 }));
+        if (p.board) build(boardTris, dustable(new THREE.MeshStandardMaterial({ ...T.plywood(PAINT[p.board]), roughness: 0.9 }), 0.2));
         const s = Math.sin(p.yaw), c = Math.cos(p.yaw), lean = Math.sin(p.tilt) * p.h, top = Math.cos(p.tilt) * p.h, w = p.w / 2, spot = (x, y, z) => [p.x + c * x + s * z, p.y + y, p.z - s * x + c * z];
         if (p.island) continue;
         // A solid wedge behind the face, with a flat back.
@@ -403,21 +428,57 @@ export class View {
         body.push(...quad(B, F, G, C), ...quad(E, A, E0, K), ...quad(E0, C, G, K), ...quad(F, E, K, G));
         const reach = Math.max(0, lean) + 3.2, m = new THREE.BoxGeometry(p.w, 0.12, reach), u = m.attributes.uv, pos = m.attributes.position; for (let k = 0; k < u.count; k++) u.setXY(k, pos.getX(k), pos.getZ(k));
         (this.soft ??= []).push([p.x, p.z, s, c, p.w / 2, reach, 0]);
-        pads.push(m.rotateY(p.yaw).translate(p.x + s * reach / 2, p.y - 0.005 + (p.index % 3) * 0.003, p.z + c * reach / 2));
+        under1.push([p]); pads.push(m.rotateY(p.yaw).translate(p.x + s * reach / 2, p.y - 0.005 + (p.index % 3) * 0.003, p.z + c * reach / 2));
       }
       for (const isle of this.gym.islands.filter((q) => q.room === area.room)) {
         // Corner pieces close the gaps that overhanging faces leave, and a lid closes the top.
         const accent = tint[tint.length - 1];
-        for (const [a, b, d] of isle.corners) { const w = Math.hypot(b[0] - d[0], b[2] - d[2]), h = b[1] - a[1]; facets.push([[a, b, d], [[w / 2, 0], [w, h], [0, h]], accent]); }
+        isle.corners.forEach(([a, b, d], i) => { const w = Math.hypot(b[0] - d[0], b[2] - d[2]), h = b[1] - a[1]; facets.push([[a, b, d], [[w / 2, 0], [w, h], [0, h]], accent, isle.panels[i % isle.panels.length]]); });
         const n = isle.tops.length, mid = [isle.x, Math.max(...isle.tops.map((q) => q[1])) + 0.12, isle.z];
         isle.tops.forEach((q, i) => body.push([[mid, q, isle.tops[(i + 1) % n]], [[0, 0], [1, 0], [1, 1]]]));
         const R = Math.max(...isle.tops.map((q) => Math.hypot(q[0] - isle.x, q[2] - isle.z))) + 2, k = isle.panels.length, m = new THREE.CylinderGeometry(R, R, 0.12, k), u = m.attributes.uv, pos = m.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, pos.getX(i), pos.getZ(i));
         this.soft.push([isle.x, isle.z, 0, 0, 0, 0, R * Math.cos(Math.PI / k)]);
-        pads.push(m.rotateY(isle.panels[0].yaw + Math.PI / k).translate(isle.x, isle.y + 0.006, isle.z));
+        under1.push(isle.panels); pads.push(m.rotateY(isle.panels[0].yaw + Math.PI / k).translate(isle.x, isle.y + 0.006, isle.z));
       }
       build(facets, paint); if (body.length) build(body, ply);
-      this.mesh(mergeGeometries(pads), mat, 0, 0, 0, false);
+      const soft = mergeGeometries(pads), attr = new THREE.Float32BufferAttribute(new Float32Array(soft.attributes.position.count).fill(1), 1); soft.setAttribute('aDust', attr);
+      let from = 0; pads.forEach((g, i) => { const n = g.attributes.position.count; settle(attr, from, n, under1[i]); from += n; });
+      this.mesh(soft, mat, 0, 0, 0, false);
     });
+  }
+  // The dust on walls and mats thins out as their holds come clean. dt = Infinity jumps straight there.
+  stepDust(dt) {
+    if (dt !== Infinity && (this.dustClock = (this.dustClock ?? 0) + dt) < 0.1) return; // ten times a second is plenty
+    const k = dt === Infinity ? 1 : 1 - Math.exp(-this.dustClock * 2.5); this.dustClock = 0;
+    for (const d of this.dusty) {
+      if (d.stale === false) continue;
+      let left = 0, all = 0; for (const p of d.panels) { all += p.holds.length; for (const h of p.holds) if (this.game.left[h.id] > 0) left++; }
+      const goal = all ? left / all : 0; d.now += (goal - d.now) * k; if (Math.abs(goal - d.now) < 0.004) { d.now = goal; d.stale = false; }
+      for (const [attr, first, count] of d.runs) { attr.array.fill(d.now, first, first + count); attr.needsUpdate = true; }
+    }
+  }
+  // Light a hold up for a moment. A delay makes a run of them light up one after another.
+  flash(id, delay = 0) { (this.flashes ??= new Map()).set(id, -delay); }
+  stepFlashes(dt) {
+    for (const [id, t0] of this.flashes ?? []) {
+      const t = t0 + dt / 0.55, s = this.slot[id].hold, over = t >= 1 || this.game.left[id] > 0;
+      if (over) this.flashes.delete(id); else this.flashes.set(id, t);
+      if (t > 0 && this.game.left[id] <= 0) { s.chalk.array[s.i] = over ? 0 : -((1 - t) ** 1.5); s.chalk.needsUpdate = true; }
+    }
+  }
+  // A whole room is clean: a wave of light rolls out over every hold in it, and paper confetti comes down in its colours.
+  celebrate(area) {
+    const { x, y, z } = this.camera.position, pal = [ROOM_COLOR[area.id], '#ffc21a', '#f7f8f6', '#16b364', '#ff5fae'].map((c) => new THREE.Color(c).getHex());
+    for (const p of area.panels) for (const h of p.holds) this.flash(h.id, Math.hypot(h.x - x, h.y - y, h.z - z) * 0.11);
+    if (roomAt(x, z).id !== area.id) return;
+    this.cheer = 1;
+    for (let i = 0; i < 260; i++) { const a = Math.random() * 6.283, d = 1.5 + Math.random() * 7; this.spawn(V(x + Math.cos(a) * d, y + 1.5 + Math.random() * 4, z + Math.sin(a) * d), V((Math.random() - 0.5) * 0.8, 0.4 + Math.random(), (Math.random() - 0.5) * 0.8), 2.5 + Math.random() * 2.5, 0.035 + Math.random() * 0.04, 1, pal[i % 5], 0.9); }
+  }
+  // Specks of chalk hang in the air of a dirty room and thin out as it gets clean.
+  motes(dt) {
+    const dirt = 1 - (this.clean ?? 1); if (dirt < 0.02 || (this.moteClock = (this.moteClock ?? 0) + dt * dirt) < 0.12) return; this.moteClock = 0;
+    const { x, y, z } = this.camera.position, a = Math.random() * 6.283, d = 1.5 + Math.random() * 6;
+    this.spawn(V(x + Math.cos(a) * d, Math.max(0.3, y - 1 + Math.random() * 3), z + Math.sin(a) * d), V((Math.random() - 0.5) * 0.3, 0.05, (Math.random() - 0.5) * 0.3), 5, 0.014 + Math.random() * 0.016, 0.4, 0xf7f3e6, 0.012);
   }
 
   holds() {
@@ -428,7 +489,7 @@ export class View {
     haloMat.onBeforeCompile = (s) => {
       s.uniforms.uPuff = { value: puff };
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aChalk; varying float vC; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvC=aChalk; vP=uv;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPuff; varying float vC; varying vec2 vP;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= texture2D(uPuff,vP).a*vC*.62;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPuff; varying float vC; varying vec2 vP;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= texture2D(uPuff,vP).a*max(vC,0.)*.62;');
     };
     const basis = new THREE.Matrix4(), q = new THREE.Quaternion(), spin = new THREE.Quaternion(), M = new THREE.Matrix4(), col = new THREE.Color();
     const Zax = V(0, 0, 1), face = new THREE.Quaternion();
@@ -479,9 +540,11 @@ export class View {
 
   setChalk(id) {
     const f = this.game.left[id] / this.game.hardness(this.gym.holds[id]);
+    if (f <= 0) for (const d of (this.dustBy ??= this.dustIndex()).get(this.gym.holds[id].panel) ?? []) d.stale = true;
     for (const s of [this.slot[id].hold, this.slot[id].halo]) if (s.chalk.array[s.i] !== f) { s.chalk.array[s.i] = f; s.chalk.needsUpdate = true; }
   }
-  refreshChalk() { for (let i = 0; i < this.gym.holds.length; i++) this.setChalk(i); }
+  dustIndex() { const by = new Map(); for (const d of this.dusty) for (const p of d.panels) by.set(p.index, [...(by.get(p.index) ?? []), d]); return by; }
+  refreshChalk() { this.flashes?.clear(); this.cheer = 0; this.clean = undefined; for (let i = 0; i < this.gym.holds.length; i++) this.setChalk(i); for (const d of this.dusty) d.stale = true; this.stepDust(Infinity); }
 
   desk() {
     const wood = new THREE.MeshStandardMaterial({ color: 0x9c6b3f, roughness: 0.55 }), dark = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.5 });
@@ -662,14 +725,17 @@ export class View {
     for (let i = 0; i < n; i++) this.spawn(V(h.x, h.y, h.z).addScaledVector(V(...P.normal), h.r), V(...P.normal).multiplyScalar(1.4).add(V(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).multiplyScalar(3)), 0.5 + Math.random() * 0.6, 0.035 + Math.random() * 0.04, 1, color, 5);
   }
   stepParticles(dt) {
-    const q = this.pt;
+    const q = this.pt; let live = 0;
     for (let i = 0; i < this.N; i++) {
       if (q.life[i] <= 0) { q.a[i * 2 + 1] = 0; continue; }
+      live++;
       q.life[i] -= dt; const t = Math.max(0, q.life[i] / q.max[i]), drag = q.fall[i] < 1 && q.fall[i] > 0 ? Math.exp(-dt * 2.4) : 1;
       for (let k = 0; k < 3; k++) { q.vel[i * 3 + k] *= drag; q.pos[i * 3 + k] += q.vel[i * 3 + k] * dt; }
       q.vel[i * 3 + 1] -= q.fall[i] * dt;
       q.a[i * 2] = q.size[i] * (q.fall[i] < 1 ? 1.9 - t : 1); q.a[i * 2 + 1] = q.alpha[i] * Math.min(1, t * 1.6);
     }
+    if (!live && !this.points.visible) return; // nothing in the air: nothing to send to the graphics card
+    this.points.visible = live > 0;
     for (const k of ['position', 'color', 'a']) this.points.geometry.attributes[k].needsUpdate = true;
   }
 

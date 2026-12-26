@@ -22,9 +22,10 @@ export class Sound {
   // Bristle strokes back and forth. The pitch rises as the hold under the brush comes clean.
   scrub(on, tier, t, clean = 0) {
     if (!this.ctx) return;
-    const now = this.ctx.currentTime, stroke = Math.sin(t * (tier === 3 ? 40 : tier ? 17 : 22)), hand = tier < 3, wob = hand ? 0.25 + 0.75 * Math.abs(stroke) : 0.85 + 0.15 * stroke;
-    this.scrubLoop.g.gain.setTargetAtTime(on ? [0.2, 0.2, 0.2, 0.16][tier] * wob : 0, now, 0.012);
-    this.scrubLoop.b.frequency.setTargetAtTime([2700, 2200, 1900, 700][tier] * (0.85 + clean * 0.6) * (hand ? 1 + 0.22 * Math.sign(stroke) : 1), now, 0.02);
+    const beat = tier === 3 ? 40 : tier ? 17 : 22, n = Math.floor((t * beat) / Math.PI); if (n !== this.nth) { this.nth = n; this.vary = 0.88 + Math.random() * 0.24; } // no two strokes sound quite the same
+    const now = this.ctx.currentTime, stroke = Math.sin(t * beat), hand = tier < 3, wob = hand ? 0.25 + 0.75 * Math.abs(stroke) : 0.85 + 0.15 * stroke;
+    this.scrubLoop.g.gain.setTargetAtTime(on ? [0.2, 0.2, 0.2, 0.16][tier] * wob * this.vary : 0, now, 0.012);
+    this.scrubLoop.b.frequency.setTargetAtTime([2700, 2200, 1900, 700][tier] * (0.85 + clean * 0.6) * (hand ? this.vary : 1) * (hand ? 1 + 0.22 * Math.sign(stroke) : 1), now, 0.02);
     this.body.g.gain.setTargetAtTime(on ? (hand ? 0.1 * Math.abs(stroke) : 0.2) : 0, now, 0.015);
   }
   tone(f, at, len, vol, type = 'sine', to = f) {
@@ -41,16 +42,21 @@ export class Sound {
     s.connect(b).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + len);
   }
   // A round pop with a puff of chalk and a little shine on top. Combos climb the scale.
-  pop(combo, size = 0.15) {
+  // Big holds sound deeper, and the vacuum swallows the last of the chalk with a gulp.
+  pop(combo, size = 0.15, tier = 0) {
     const now = performance.now(); if (now - (this.lastPop ?? 0) < 28) return; this.lastPop = now;
-    const f = 261.63 * 2 ** ([0, 2, 4, 7, 9][combo % 5] / 12 + Math.min(2, Math.floor(combo / 5) * 0.25 | 0));
-    this.tone(f * 0.6, 0, 0.09, 0.2 + Math.min(0.12, size * 0.4), 'sine', f * 1.2);
+    const f = 261.63 * 2 ** ([0, 2, 4, 7, 9][combo % 5] / 12 + Math.min(2, Math.floor(combo / 5) * 0.25 | 0)) * (0.99 + Math.random() * 0.02), low = 0.6 * Math.max(0.7, Math.min(1.15, 1.25 - size));
+    if (tier === 3) this.tone(190, 0, 0.11, 0.1, 'sine', 620);
+    this.tone(f * low, 0, 0.09, 0.2 + Math.min(0.12, size * 0.4), 'sine', f * low * 2);
     this.tone(f * 2, 0.03, 0.34, 0.07); this.tone(f * 4, 0.05, 0.22, 0.022);
     this.thud(3800, 0.13, 0.1 + Math.min(0.12, size * 0.4));
   }
   // A whole route: the pops you just heard, run up to the top.
   route(flash) { [523, 587, 659, 784, 880, 1047].forEach((f, i) => { this.tone(f, i * 0.07, 0.6, 0.085, 'triangle'); this.tone(f * 2, i * 0.07 + 0.02, 0.5, 0.03); }); if (flash) [1319, 1568, 2093].forEach((f, i) => this.tone(f, 0.46 + i * 0.07, 0.8, 0.06)); }
   trophy() { [392, 523, 659, 1047].forEach((f, i) => this.tone(f, i * 0.09, 0.7, 0.08, 'triangle')); }
+  // A quarter of a room: a short climb that is not finished yet. A whole room: the full tune, with a soft chord under it.
+  mark(n) { [523, 659, 784, 988].slice(0, n + 1).forEach((f, i) => { this.tone(f, i * 0.11, 0.7, 0.085, 'triangle'); this.tone(f * 2, i * 0.11 + 0.02, 0.5, 0.025); }); }
+  spotless() { [131, 196, 262, 330].forEach((f) => this.tone(f, 0, 3.2, 0.07)); [523, 659, 784, 1047, 784, 1047, 1319, 1568].forEach((f, i) => { this.tone(f, 0.12 + i * 0.13, 0.9, 0.085, 'triangle'); this.tone(f * 2, 0.14 + i * 0.13, 0.7, 0.025); }); }
   step() { this.thud(260, 0.09, 0.14); }
   sell() { [880, 1175, 1568].forEach((f, i) => this.tone(f, i * 0.06, 0.25, 0.09, 'triangle')); this.thud(900, 0.25, 0.12); }
   buy() { [440, 660].forEach((f, i) => this.tone(f, i * 0.07, 0.2, 0.1, 'triangle')); }

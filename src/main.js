@@ -9,9 +9,10 @@ import { Game, COMBO_TIME, STRETCH, GOLD_BONUS, SILVER_BONUS } from './game.js';
 import { View, ROOM_COLOR, the } from './view.js';
 import { Sound } from './sound.js';
 import { Scene } from './story.js';
-import { Players, SLOTS, describe, pack, unpack, canLock } from './players.js';
+import { Players, OLD_SAVE, SLOTS, describe, pack, unpack, canLock } from './players.js';
 import { setUpDesktop } from './desktop.js';
-import { connect } from './cloud.js';
+import { Cloud, connect } from './cloud.js';
+import { Account } from './account.js';
 
 const $ = (id) => document.getElementById(id);
 const PREFS = 'chalk-gym-settings';
@@ -22,7 +23,8 @@ const store = {
   del: (k) => { mem.delete(k); try { localStorage.removeItem(k); } catch { /* nothing stored */ } },
 };
 // Preview panes open a temporary copy of the page, and whatever it stores goes when the tab does.
-const online = !!globalThis.DUSTY_ONLINE; // the copy on the web: saves live in your account, not in this browser
+let online = !!globalThis.DUSTY_ONLINE; // true while saves live in an account, not in this browser
+const account = globalThis.DUSTY_SERVER ? new Account(globalThis.DUSTY_SERVER, store) : null; // the itch.io copy: accounts on our own server
 const lasting = online || (() => { if (!/^(file|https?):$/.test(location.protocol)) return false; try { localStorage.setItem('chalk-gym-test', '1'); localStorage.removeItem('chalk-gym-test'); return true; } catch { return false; } })();
 const prefs = { volume: 0.7, music: 0.5, sens: 1, quality: 'high', auto: true, off: [], track: null };
 try { Object.assign(prefs, JSON.parse(store.get(PREFS) ?? '{}')); } catch { /* damaged settings: use defaults */ }
@@ -306,7 +308,7 @@ $('sens').oninput = (e) => { prefs.sens = +e.target.value; keep(); };
 $('qual').onchange = (e) => { prefs.quality = e.target.value; prefs.auto = false; view.setQuality(prefs.quality); keep(); };
 
 // ---- start screen: pick a player, then a save file ----
-let who = null, asking = null, note = '', cloud = online ? 'wait' : 'off'; // who: signed in as; asking: 'new', or the player whose password we need
+let who = null, asking = null, note = '', cloud = online ? 'wait' : account ? 'login' : 'off'; // who: signed in as; asking: 'new', or the player whose password we need
 const say = (text) => { note = text; if (mode === 'start') drawStart(); };
 const button = (cls, text, go) => { const b = make('button', cls, text); b.type = 'button'; b.onclick = go; return b; };
 // Ask twice before anything is lost for good.
@@ -314,11 +316,12 @@ const twice = (text, sure, go) => { const b = button('plain', text, () => { if (
 function face(p) { const e = make('div', 'hold', [...p.name][0].toUpperCase()); e.style.setProperty('--c', `var(--${p.color})`); return e; }
 function field(label, type, more = {}) { const l = make('label', 'field', label), i = make('input'); Object.assign(i, { type, maxLength: 64, autocomplete: 'off', ...more }); l.append(i); return [l, i]; }
 function drawStart() {
-  $('fleeting').hidden = lasting;
+  $('fleeting').hidden = lasting || online || cloud === 'login'; $('account').hidden = !(account && cloud === 'off');
   const box = $('entry'), list = players.list(), me = list.find((p) => p.id === who), p = list.find((q) => q.id === asking);
   $('intro').hidden = list.length > 0 && !note; $('intro').textContent = note || gym.holds.length.toLocaleString() + ' climbing holds, all caked in chalk. You have a hand brush. Clean every route, open every room.'; $('intro').classList.toggle('note', !!note); note = '';
   if (!view) { box.replaceChildren(make('p', '', 'Loading the gym')); return; }
-  if (cloud === 'wait' || cloud === 'slow') { box.replaceChildren(make('p', '', cloud === 'slow' ? 'Still looking for your saves. Check your internet connection' : 'Finding your saves')); return; }
+  if (cloud === 'login') return drawAccount(box);
+  if (cloud === 'wait' || cloud === 'slow') { box.replaceChildren(make('p', '', cloud === 'slow' ? 'Still looking for your saves. Check your internet connection' : 'Finding your saves')); if (account && cloud === 'slow') box.append(button('plain', 'Play without an account', asGuest)); return; }
   if (cloud === 'lost') { $('intro').hidden = true; box.replaceChildren(make('p', 'note', 'Your online saves could not be opened. Make sure you are signed in to Claude, then reload this page. Nothing was lost.')); return; }
   if (me) return drawFiles(box, me);
   if (online && list.length && asking !== 'new') return drawLogin(box);
@@ -348,6 +351,45 @@ function drawForm(box, p, back) {
   };
   box.replaceChildren(form); (p ? pass : name).focus();
 }
+// The itch.io copy: an account on our server, or play as a guest with saves in this browser.
+function asGuest() { account.stop?.(); online = false; cloud = 'off'; players.store = store; who = asking = null; drawStart(); }
+$('account').onclick = () => { who = asking = null; cloud = 'login'; if (account.here) enterAccount(); else drawStart(); };
+function guestSave() { // the newest progress made as a guest, to bring into a new account
+  const p = new Players(store); let best = null;
+  for (const q of p.list()) if (!q.locked) for (let n = 1; n <= SLOTS; n++) { const text = p.best(q.id, n), d = text && describe(text); if (d && d.at >= (best?.at ?? 0)) best = { text, at: d.at }; }
+  return best?.text ?? null;
+}
+function drawAccount(box) {
+  const fresh = asking === 'new', form = make('form'), err = make('p', 'error'), row = make('div', 'row'), go = make('button', 'go', fresh ? 'Create account' : 'Log in'); err.setAttribute('role', 'alert');
+  const [nl, name] = field('Name', 'text', { maxLength: 16, value: fresh ? '' : prefs.name ?? '', autocomplete: 'username' }), [pl, pass] = field(fresh ? 'Password (at least 8 characters)' : 'Password', 'password', { autocomplete: fresh ? 'new-password' : 'current-password' });
+  form.append(make('h2', '', fresh ? 'New account' : 'Log in'), nl, pl);
+  if (fresh) form.append(make('p', 'fine', 'Log in with this on any computer to carry on. Do not use your real name, or a password you use somewhere else. It cannot be reset, so do not lose it.'));
+  if (fresh && guestSave()) form.append(make('p', 'note', 'Your newest progress in this browser is copied into the account as file 1.'));
+  row.append(go, button('plain', fresh ? 'I have an account' : 'New account', () => { asking = fresh ? null : 'new'; drawStart(); }), button('plain', 'Play without an account', asGuest)); form.append(err, row);
+  form.onsubmit = async (e) => {
+    e.preventDefault(); if (go.disabled) return; err.textContent = '';
+    if (!name.value.trim() || pass.value.length < (fresh ? 8 : 1)) { err.textContent = !name.value.trim() ? 'Type a name first' : fresh ? 'Use at least 8 characters for the password' : 'Type your password'; (name.value.trim() ? pass : name).focus(); return; }
+    go.disabled = true;
+    try { await account[fresh ? 'signUp' : 'logIn'](name.value, pass.value); } catch (x) { err.textContent = x.message ?? 'That did not work. Try again'; go.disabled = false; pass.select(); return; }
+    prefs.name = account.name; keep(); enterAccount(fresh ? guestSave() : null);
+  };
+  box.replaceChildren(form); (name.value ? pass : name).focus();
+}
+async function enterAccount(bring = null) {
+  cloud = 'wait'; asking = null; drawStart(); const slow = setTimeout(() => { if (cloud === 'wait') { cloud = 'slow'; drawStart(); } }, 8000);
+  try {
+    const c = new Cloud(account.shelf, 30000); await c.listen(); if (cloud !== 'wait' && cloud !== 'slow') return; // went on as a guest meanwhile
+    players.store = c; online = true;
+    if (!players.list().length) { if (bring) c.set(OLD_SAVE, bring); await players.add(account.name); }
+    who = players.list()[0].id; cloud = 'on'; drawStart();
+  } catch (e) { cloud = 'login'; if (e.code === 401) account.forget(); say(e.code === 401 ? 'You were logged out. Log in again. Your saves are safe.' : 'Could not open your saves. Try again in a moment.'); }
+  finally { clearTimeout(slow); }
+}
+async function leaveAccount(forGood) {
+  const c = players.store; cloud = 'wait'; drawStart();
+  try { if (forGood) { await account.remove(); c.closed = true; } else { await c.close?.(); await account.logOut(); } } catch (e) { cloud = 'on'; say(e.message ?? 'That did not work. Try again'); return; }
+  online = false; players.store = store; who = asking = null; cloud = 'login'; say(forGood ? 'Your account and its saves are deleted.' : '');
+}
 // Online there is one way in, the same on every computer: name and password.
 function drawLogin(box) {
   const form = make('form'), err = make('p', 'error'), row = make('div', 'row'), go = make('button', 'go', 'Log in'); err.setAttribute('role', 'alert');
@@ -364,7 +406,7 @@ function drawLogin(box) {
 }
 function drawFiles(box, p) {
   const top = make('div', 'top'), list = make('div', 'files'); let first = null;
-  top.append(face(p), make('h2', '', p.name), button('plain', online ? 'Log out' : 'Switch player', () => { who = null; asking = null; drawStart(); }));
+  top.append(face(p), make('h2', '', p.name), button('plain', online ? 'Log out' : 'Switch player', () => { if (online && account) return leaveAccount(); who = null; asking = null; drawStart(); }));
   for (let n = 1; n <= SLOTS; n++) {
     const text = players.best(p.id, n), d = text ? describe(text) : null, card = make('div', 'file'), t = make('div'), acts = make('div', 'acts');
     if (text) {
@@ -381,13 +423,13 @@ function drawFiles(box, p) {
     }
     card.append(t, acts); list.append(card);
   }
-  const foot = make('div', 'row'); foot.append(make('span', 'fine', online ? 'Files save online by themselves. Log in on any computer to carry on.' : 'Files save by themselves in this browser. Download one to back it up or move it to another computer.'), twice('Remove this player', 'Remove player and all files?', () => { players.remove(p.id); who = null; drawStart(); }));
+  const foot = make('div', 'row'); foot.append(make('span', 'fine', online ? 'Files save online by themselves. Log in on any computer to carry on.' : 'Files save by themselves in this browser. Download one to back it up or move it to another computer.'), twice(online && account ? 'Delete my account' : 'Remove this player', online && account ? 'Delete it and all files?' : 'Remove player and all files?', () => { if (online && account) return leaveAccount(true); players.remove(p.id); who = null; drawStart(); }));
   box.replaceChildren(top, list, foot); first.go.focus();
 }
 function download(id, slot) {
   const p = players.list().find((q) => q.id === id), a = make('a'); let text; try { text = pack(p.name, players.best(id, slot)); } catch { say('That file is damaged, so it cannot be downloaded.'); return; }
   const called = `dusty-holds-${p.name.replace(/[^\p{L}\p{N}]+/gu, '-')}-file-${slot}.json`;
-  if (online) { window.claude.use('downloads').then((d) => { if (!d) throw 0; return d.save({ filename: called, data: text }); }).catch(() => say('The file was not downloaded.')); return; }
+  if (online && !account) { window.claude.use('downloads').then((d) => { if (!d) throw 0; return d.save({ filename: called, data: text }); }).catch(() => say('The file was not downloaded.')); return; }
   a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = called; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 async function upload(id, slot, f) {
@@ -580,7 +622,11 @@ function boot() {
     $('entry').replaceChildren(make('p', '', 'This browser cannot draw 3D')); console.error(err); return;
   }
   if (prefs.quality !== 'high') view.setQuality(prefs.quality);
-  if (online) goOnline(); else { const last1 = players.last; if (last1) signIn(last1); else drawStart(); } // straight back to your files, or your password
+  if (account) {
+    const send = () => { save(); players.store.pump?.(true); }; // whatever is unsaved goes up when you look away or leave
+    document.addEventListener('visibilitychange', () => { if (document.hidden) send(); }); addEventListener('pagehide', send); addEventListener('dusty-save', () => players.store.pump?.(true));
+    if (account.here) enterAccount(); else drawStart();
+  } else if (online) goOnline(); else { const last1 = players.last; if (last1) signIn(last1); else drawStart(); } // straight back to your files, or your password
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
 setTimeout(boot, 30); // let the start screen paint first

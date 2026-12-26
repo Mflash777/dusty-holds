@@ -1,4 +1,4 @@
-// Saves kept online, so you can log in on any computer. Used only by the online copy of the game.
+// Saves kept online, so you can log in on any computer. Used by the copies of the game on the web.
 // It looks like the browser's own storage (get, set, del), but every value is also a document in your account.
 const GAP = 12000; // a save file goes up at most this often; everything else goes at once
 const SAVE = /^chalk-gym-save:[^:]+:\d+$/, plain = (v) => v?.replace(/"at":\d+/, '');
@@ -39,6 +39,9 @@ export class Cloud {
     for (const k of this.seen) if (!here.has(k) && !this.dirty.has(k) && this.busy !== k) { this.seen.delete(k); this.map.delete(k); }
   }
 
+  // Send what is left, then stop for good.
+  async close() { for (let i = 0; i < 40 && (this.dirty.size || this.pumping) && !this.failed; i++) { this.pump(true); await wait(100); } this.closed = true; clearTimeout(this.later); }
+
   // ---- sending, one document at a time ----
   due(k, now) { return now || !SAVE.test(k) || Date.now() - (this.sent.get(k) ?? 0) >= this.gap; }
   async pump(now = false) {
@@ -50,6 +53,11 @@ export class Cloud {
         this.busy = k; this.dirty.delete(k); const { v, n } = this.map.get(k), doc = this.shelf.doc(k);
         try {
           const claim = SAVE.test(k) && this.claims.get(k + '-owner');
+          if (claim && v !== null && this.shelf.guarded) { // our own server checks the owner itself, in one go
+            const lost = await this.shelf.guarded(k, { v, n }, claim);
+            if (lost) { this.map.set(k + '-owner', { ...lost.owner }); if (lost.doc) this.map.set(k, { ...lost.doc }); this.dirty.delete(k); continue; }
+            this.sent.set(k, Date.now()); this.failed = false; continue;
+          }
           if (claim) { const o = await this.shelf.doc(k + '-owner').get(); if (o.exists && o.data().v !== claim) { this.map.set(k + '-owner', { ...o.data() }); const s = await doc.get(); if (s.exists) this.map.set(k, { ...s.data() }); this.dirty.delete(k); continue; } }
           if (v === null) { await doc.delete(); if (!this.dirty.has(k)) this.map.delete(k); } else await doc.set({ v, n });
           this.sent.set(k, Date.now()); this.failed = false;
@@ -59,6 +67,6 @@ export class Cloud {
         } finally { this.busy = null; }
       }
     } finally { this.pumping = this.rush = false; this.tries = 0; }
-    if (this.dirty.size) this.later = setTimeout(() => this.pump(), this.failed ? 20000 : 2000);
+    if (this.dirty.size && !this.closed) this.later = setTimeout(() => this.pump(), this.failed ? 20000 : 2000);
   }
 }

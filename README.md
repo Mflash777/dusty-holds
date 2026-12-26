@@ -45,10 +45,12 @@ You need [Node.js](https://nodejs.org). Run `npm install` once, then:
 - `node scripts/simulate.mjs` has a bot play the whole game and prints how long everything takes
 - `node scripts/make-test-saves.mjs` writes late-game saves to `test-saves/`. Load one into an empty file from the start screen
 
+The itch.io copy: `itch/itch-setup.md` explains the upload and the server. `server/worker.js` is the server, `node server/local.mjs` runs it on your computer, and `node scripts/package-itch.mjs` makes the zip.
+
 Where things are in `src/`:
 
 - `economy.js`: upgrade prices and what each level does. `jobs.js`: the job list. `achievements.js`: achievements
-- `gym.js`: rooms, doors, walls, routes and holds. `game.js`: the rules. `players.js`: players, passwords and save files. `cloud.js`: online saves, for a copy hosted on claude.ai. `desktop.js`: that copy as a desktop app, with `icon.png`
+- `gym.js`: rooms, doors, walls, routes and holds. `game.js`: the rules. `players.js`: players, passwords and save files. `cloud.js`: online saves, for a copy hosted on claude.ai. `desktop.js`: that copy as a desktop app, with `icon.png`. `account.js`: accounts on our own server, for the itch.io copy
 - `view.js`, `textures.js`, `props.js`, `sky.js`, `daylight.js`: everything you see. `sound.js`, `music.js`, `tracks.js`: everything you hear
 - `story.js`: what the opening and ending say and show. `entrance.js`: front doors and office. `outside.js`: the front of the gym in the snow
 - `body.js`: how you and the helpers move. `people.js`: hands, arms and the helpers' bodies

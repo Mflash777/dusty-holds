@@ -8,6 +8,8 @@ Everything you need is in this folder:
 
 ## 1. The online server (accounts and saves)
 
+**Done on December 26, 2026.** The server and database are both called `dusty-holds` in Cloudflare, and the zip already uses them. The steps below are for setting it up again.
+
 The game works without it, but then saves stay in each player's browser. With it, players can log in from any computer.
 
 It runs on Cloudflare's free plan. Easiest: sign in to Cloudflare in the Claude browser and ask Claude to finish this part. To do it yourself, at https://dash.cloudflare.com:
@@ -62,7 +64,7 @@ Go to https://itch.io/game/new (make an account first if you need one).
 
 If accounts are on, add this too:
 
-> **Accounts:** optional. We keep your player name, a scrambled form of your password, and your saves. You can delete all of it from the start screen. Passwords cannot be reset.
+> **Accounts:** optional. We keep your player name, a scrambled form of your password, and your saves. You can delete all of it from the start screen. Our host, Cloudflare, also keeps short-term technical logs. Passwords cannot be reset.
 
 ## 3. After you change the game
 

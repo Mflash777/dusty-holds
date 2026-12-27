@@ -429,6 +429,24 @@ test('every quarter of a big room pays once and makes scrubbing there faster, an
   assert.equal(seen.length, 0); assert.equal(n.money, g.money); for (const a of gym.areas) assert.equal(n.knowHow(a), g.knowHow(a));
   const h = gym.path[3].panels.flatMap((p) => p.holds).find((q) => n.left[q.id] > 1), was = n.left[h.id]; n.brush([h.id], 1, 1, true); assert.ok(Math.abs(was - n.left[h.id] - n.knowHow(gym.path[3])) < 1e-3);
 });
+test('a room cleaned before its bonuses existed pays them once, when you walk in', () => {
+  const g = new Game(gym), mid = gym.path[3], loft = gym.path[4], ids = (a) => a.panels.flatMap((p) => p.holds.map((h) => h.id)), seen = [];
+  const watch = (x) => { x.emit = (t, d) => { if (t === 'area-done' || t === 'mark') seen.push([t, d.area.id, d.bonus, !!d.late]); }; return x; };
+  watch(g); g.unlocked.fill(true); g.jobs = 999; g.brush(ids(gym.path[0]), 1, 1e9, true); g.brush(ids(mid), 1, 1e9, true); g.brush(ids(loft).slice(0, Math.ceil(loft.count * 0.6)), 1, 1e9, true);
+  const quarters = seen.filter((e) => e[0] === 'mark' && e[1] === mid.id).reduce((n, e) => n + e[2], 0), finish = seen.find((e) => e[0] === 'area-done' && e[1] === mid.id)[2]; assert.ok(quarters > 0);
+  // Cleaned with these bonuses in the game: nothing is owed, now or after loading.
+  seen.length = 0; assert.ok(!g.enter(mid) && !g.enter(gym.path[0])); const same = watch(new Game(gym)); assert.ok(same.load(g.save())); assert.ok(!same.enter(mid)); assert.equal(same.money, g.money); assert.equal(seen.length, 0);
+  // The same save from before they existed.
+  const s = JSON.parse(g.save()); delete s.got; const old = watch(new Game(gym)); assert.ok(old.load(JSON.stringify(s))); assert.equal(old.money, g.money);
+  assert.ok(old.enter(mid)); assert.ok(Math.abs(old.money - g.money - quarters) < 1e-6 * g.money); assert.equal(seen.length, 1); assert.ok(seen[0][3]);
+  const paid = old.money; assert.ok(!old.enter(mid)); const again = watch(new Game(gym)); assert.ok(again.load(old.save())); assert.ok(!again.enter(mid)); assert.equal(again.money, paid);
+  assert.ok(old.enter(gym.path[0])); assert.equal(old.money, paid); // the early rooms have no quarter bonuses, only the party
+  // A room that was part clean waits until it is spotless, then pays everything in one go.
+  assert.ok(!old.enter(loft)); seen.length = 0; old.brush(ids(loft), 1, 1e9, true); const done = seen.filter((e) => e[0] === 'area-done'); assert.equal(done.length, 1); assert.ok(!old.enter(loft));
+  const all = seen.reduce((n, e) => n + e[2], 0); assert.ok(Math.abs(all / loft.worth / old.stats.pay - finish / mid.worth / g.stats.pay - quarters / mid.worth / g.stats.pay) < 1e-9);
+  // Junk in the save is ignored, and a new season starts clean.
+  s.got = { mid: 'x', loft: 99, nope: 2 }; const junk = new Game(gym); assert.ok(junk.load(JSON.stringify(s))); assert.deepEqual(junk.got, { loft: 4 }); junk.fresh(); assert.deepEqual(junk.got, {});
+});
 test('no room is a sudden wall: chalk never gets more than 3.9 times tougher from one to the next', () => {
   gym.path.slice(1).forEach((a, i) => assert.ok(a.tough / gym.path[i].tough <= 3.9, a.id));
 });

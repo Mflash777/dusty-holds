@@ -10,11 +10,12 @@ export const COMBO_TIME = 3;
 // How much of a room has to be clean before the next one can be opened.
 export const ENOUGH = 0.75;
 // From the Boulder Hall on, every quarter of a room you clean pays a bonus and teaches you its holds, so
-// you and your helpers scrub faster in there. Worked out from the clean holds, so saves need nothing new.
+// you and your helpers scrub faster in there. The speed is worked out from the clean holds.
 export const MARKS = [0.25, 0.5, 0.75];
 const MARKS_FROM = 3; // the first three rooms go quickly enough without
 export const KNOW_HOW = 0.1;
 const MARK_BONUS = 0.06;
+const DONE = MARKS.length + 1; // in `got`: every quarter of the room is paid, and so is finishing it
 export const STRETCH = 0.12; // a little give, so a hold right at the edge of your reach still counts
 export const GOLD_BONUS = 25, SILVER_BONUS = 8;
 const GEAR_BONUS = 40, FINISH_BONUS = 0.2;
@@ -45,6 +46,7 @@ export class Game {
     this.levels = Object.fromEntries(UPGRADES.map((u) => [u.id, 0]));
     this.spent = {}; // what each level of each upgrade really cost you
     this.income = {}; // what each room's holds have paid you
+    this.got = {}; // how many of each room's bonuses you have had. Saves from before this was kept have none
     this.backPay = 0; // paid out when this save was opened, because an update raised a room's rate
     this.unlocked = gym.areas.map((a) => a.index === 0);
     this.left = Float32Array.from(gym.holds, (h) => this.hardness(h)); // chalk still on each hold
@@ -103,6 +105,17 @@ export class Game {
     if (area.step < MARKS_FROM) return 0;
     const clean = area.count - this.areaLeft[area.index];
     return MARKS.filter((m) => clean >= Math.ceil(area.count * m)).length;
+  }
+  // The quarter bonuses of a spotless room that you never got, because you cleaned it before they existed.
+  missed(area) { return area.step < MARKS_FROM ? 0 : Math.max(0, MARKS.length - (this.got[area.id] ?? 0)) * area.worth * MARK_BONUS * this.stats.pay; }
+  // You walked into a room. If it is spotless and was never celebrated, do that now, with the money you missed.
+  enter(area) {
+    if (this.areaLeft[area.index] > 0 || this.got[area.id] === DONE) return false;
+    const bonus = this.missed(area);
+    this.got[area.id] = DONE;
+    this.gain(bonus); this.took(area, bonus);
+    this.emit('area-done', { area, bonus, late: true });
+    return true;
   }
   knowHow(area) { return 1 + KNOW_HOW * this.marks(area); }
   comboBonus() { return Math.min(this.stats.comboMax, 1 + this.combo * 0.02); }
@@ -170,11 +183,13 @@ export class Game {
     }
     if (this.marks(area) > marks) {
       const bonus = area.worth * MARK_BONUS * this.stats.pay;
+      this.got[area.id] = (this.got[area.id] ?? 0) + 1;
       this.gain(bonus); this.took(area, bonus);
       this.emit('mark', { area, mark: marks + 1, bonus });
     }
     if (this.areaLeft[h.area] === 0) {
-      const bonus = area.worth * FINISH_BONUS * this.stats.pay;
+      const bonus = area.worth * FINISH_BONUS * this.stats.pay + this.missed(area);
+      this.got[area.id] = DONE;
       this.gain(bonus); this.took(area, bonus);
       this.emit('area-done', { area, bonus });
     }
@@ -364,7 +379,7 @@ export class Game {
       bits += n.toString(16);
     }
     const totals = Object.fromEntries(TOTALS.map((k) => [k, this[k]]));
-    return JSON.stringify({ v: SAVE_VERSION, bits, ...totals, levels: this.levels, spent: this.spent, income: this.income, rates: Object.fromEntries(this.gym.areas.map((a) => [a.id, a.pay])), unlocked: this.unlocked, layout: this.layout(), at: Date.now() });
+    return JSON.stringify({ v: SAVE_VERSION, bits, ...totals, levels: this.levels, spent: this.spent, income: this.income, got: this.got, rates: Object.fromEntries(this.gym.areas.map((a) => [a.id, a.pay])), unlocked: this.unlocked, layout: this.layout(), at: Date.now() });
   }
 
   // Every save says which rooms it was made for and how many holds each had. When an update changes the
@@ -432,6 +447,7 @@ export class Game {
       this.areaLeft[h.area]--;
       if (h.route >= 0) this.routeLeft[h.route]--;
     }
+    this.got = {}; for (const a of this.gym.areas) { const n = s.got?.[a.id]; if (Number.isInteger(n) && n > 0) this.got[a.id] = Math.min(DONE, n); }
     this.stats = this.statsWith(); this.backPay = 0;
     this.payBack(s.rates ?? OLD_RATES, s.income);
     if (this.jobs < 0) {

@@ -76,7 +76,7 @@ let helperToast = -1e9, bannerOff = 0;
 let bannerSize = 0;
 function banner(label, color, title, text, bonus, size = 0) {
   if (!$('banner').hidden && size < bannerSize) return;
-  const b = $('banner'), t = make('div'), pay = make('div', 'pay', '+' + cash(bonus)); bannerSize = size;
+  const b = $('banner'), t = make('div'), pay = bonus ? make('div', 'pay', '+' + cash(bonus)) : ''; bannerSize = size;
   t.append(make('b', '', title), make('span', '', text));
   const g = make('div', 'grade'); g.style.background = color; if (label.startsWith('<')) g.innerHTML = label; else g.textContent = label;
   b.replaceChildren(g, t, pay); b.classList.toggle('big', size > 1); b.hidden = false; b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
@@ -95,7 +95,7 @@ game.emit = (type, d) => {
   }
   if (type === 'gear') { sound.gold(); toast(GEAR[d.hold.gear], `Found behind the chalk. ${game.gear.length} of ${gym.gearCount} lost items. Reward: ${cash(d.bonus)}`, 'var(--purple)', 'gift'); }
   if (type === 'mark') { sound.mark(d.mark); banner(MARKS[d.mark - 1] * 100 + '%', ROOM_COLOR[d.area.id], `${d.area.name}: ${['a quarter', 'half', 'three quarters'][d.mark - 1]} clean`, `You know these holds now. You and your helpers scrub ${Math.round(KNOW_HOW * 100 * d.mark)}% faster in here`, d.bonus, 1); }
-  if (type === 'area-done') { sound.spotless(); view.celebrate(d.area); banner(icon('sparkle'), ROOM_COLOR[d.area.id], `${d.area.name} is spotless!`, `All ${d.area.count.toLocaleString()} holds, clean. ${gym.areas.filter((a) => !game.areaLeft[a.index]).length} of ${gym.areas.length} rooms done`, d.bonus, 2); }
+  if (type === 'area-done') { sound.spotless(); view.celebrate(d.area); banner(icon('sparkle'), ROOM_COLOR[d.area.id], `${d.area.name} is spotless!`, d.late && d.bonus ? 'You cleaned this before its quarter bonuses existed. Here they are' : `All ${d.area.count.toLocaleString()} holds, clean. ${gym.areas.filter((a) => !game.areaLeft[a.index]).length} of ${gym.areas.length} rooms done`, d.bonus, 2); }
   if (type === 'route') {
     if (d.byHelper) { if (performance.now() - helperToast > 9000) { helperToast = performance.now(); toast(`Helpers finished ${d.route.name}`, `V${d.route.grade} route bonus: ${cash(d.bonus)}`, hex(d.route.color), 'route'); } }
     else { sound.route(d.flash); d.route.holds.forEach((id, i) => { view.sparkle(gym.holds[id], d.route.color, 6); view.popHold(gym.holds[id]); view.flash(id, i * 0.13); }); banner('V' + d.route.grade, hex(d.route.color), d.flash ? 'Route flashed!' : 'Route clean!', d.flash ? `${d.route.name}, one combo, bonus x1.5` : d.route.name, d.bonus); }
@@ -638,6 +638,7 @@ function step(dt) {
     move(dt); aim = findAim();
     const on = scrub(dt);
     game.tick(dt);
+    { const here = roomAt(me.x, me.z).id, room = gym.areas.find((a) => a.id === here); if (room) game.enter(room); }
     if (!game.stats.autoSell && game.bagValue > 0 && canSell(me.x, me.z)) game.sell();
     findDoor(); view.mood(dt, me.x, me.z); view.drawTool(dt, aim, on, swing); view.motes(dt); hud(dt); drawGuide();
   } else if (mode === 'shop') { game.tick(dt); drawShop(); hud(dt); }

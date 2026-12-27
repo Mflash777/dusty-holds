@@ -65,6 +65,12 @@ kbd{font:inherit;font-weight:800;background:var(--chalk);color:var(--ink);paddin
 .pop{position:absolute;font-weight:800;font-size:21px;text-shadow:0 1px 4px rgba(0,0,0,.8);animation:up .8s ease-out forwards;transform:translate(-50%,-50%)}.pop.gold{color:var(--yellow);font-size:34px}.pop.silver{color:#e3ebf2;font-size:28px}
 @keyframes up{to{margin-top:-70px;opacity:0}}
 
+/* What stays on screen while you play is kept small. Banners and pop-ups stay full size. */
+#count,#job,#wallet,#auto,#route,#kit{zoom:.72}
+#landed{font-size:56px}
+/* The guide is placed in screen pixels, so it is made smaller by its sizes and not by zoom. */
+#guide{gap:6px;padding:4px 10px 4px 4px;font-size:13px}#guide .hold{width:24px;height:23px}
+
 /* Opening and closing scenes: film bars, one line of story, and a way to skip. */
 #scene{position:fixed;inset:0}#scene:before,#scene:after{content:"";position:absolute;left:0;right:0;height:11vh;background:#05070c}#scene:before{top:0}#scene:after{bottom:0}
 #fade{position:absolute;inset:0;background:#05070c}#line{position:absolute;left:50%;bottom:13.500vh;transform:translateX(-50%);width:min(900px,88vw);max-width:none;margin:0;text-align:center;font-size:clamp(22px,2.600vw,34px);line-height:1.2;font-weight:700;color:#fff;text-shadow:0 2px 3px #000,0 0 22px rgba(0,0,0,.85);animation:line .5s ease-out;text-wrap:balance}

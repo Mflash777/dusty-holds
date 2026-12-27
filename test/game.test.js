@@ -462,3 +462,16 @@ test('desktop app: sets its icon and window, and elsewhere offers to install or 
   const b2 = button(); await setUpDesktop(page('unavailable'), b2); assert.ok(b2.hidden);
   const b3 = button(); await setUpDesktop({ use: async () => null }, b3); assert.ok(b3.hidden); await setUpDesktop(undefined, b3); assert.ok(b3.hidden);
 });
+
+test('bristles are 25% cheaper from the fourth room on', () => {
+  const u = UPGRADES.find((q) => q.id === 'bristles'), full = (l) => Math.round(20 * 2.1 ** l);
+  assert.equal(costOf(u, 9), full(9));
+  for (const l of [10, 18, 25]) assert.equal(costOf(u, l), Math.round(full(l) * 0.75));
+});
+
+test('a receipt from before the cut cannot be sold back for more than the new price', () => {
+  const gym = buildGym(), g = new Game(gym), u = UPGRADES.find((q) => q.id === 'bristles');
+  const s = JSON.parse(g.save()); s.levels.bristles = 11; s.spent = { bristles: Array.from({ length: 11 }, (_, l) => Math.round(20 * 2.1 ** l)) };
+  const old = new Game(gym); assert.ok(old.load(JSON.stringify(s))); assert.equal(old.resale('bristles'), Math.floor(costOf(u, 10) * 0.8));
+  assert.ok(old.resale('bristles') < costOf(u, 10));
+});

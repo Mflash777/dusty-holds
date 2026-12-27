@@ -16,7 +16,7 @@ export const gradeFor = (need) => Math.max(0, Math.ceil((need - 2) / 0.75));
 export const gearFor = (g) => (g <= 0 ? 'the stick brush' : g === 1 ? 'the extendable brush' : g < TOOLS[3].grade ? `your brush extended to V${g}` : g === TOOLS[3].grade ? 'the vacuum' : `a vacuum hose for V${g}`);
 
 export const UPGRADES = [
-  { id: 'bristles', name: 'Stiffer bristles', max: 26, base: 20, growth: 2.1, blurb: 'Scrub 22% faster' },
+  { id: 'bristles', name: 'Stiffer bristles', max: 26, base: 20, growth: 2.1, late: { from: 10, off: 0.25 }, blurb: 'Scrub 22% faster' },
   { id: 'size', name: 'Wider brush', max: 10, base: 45, growth: 3.1, blurb: 'Cover 12% more width' },
   { id: 'pay', name: 'Purer chalk', max: 18, base: 60, growth: 2.84, blurb: 'Chalk sells for 20% more' },
   { id: 'bag', name: 'Bigger chalk bag', max: 12, base: 30, growth: 2.73, blurb: 'Carry 35% more' },
@@ -37,7 +37,12 @@ export function priceFor(base, growth, level) {
   return Math.round(base * growth ** level);
 }
 
-export const costOf = (u, level) => (u.prices ? u.prices[level] : priceFor(u.base, u.growth, level));
+// `late` makes an upgrade cheaper once you own `from` levels of it, about when the fourth room opens.
+export const costOf = (u, level) => {
+  if (u.prices) return u.prices[level];
+  const p = priceFor(u.base, u.growth, level);
+  return u.late && level >= u.late.from ? Math.round(p * (1 - u.late.off)) : p;
+};
 
 // Some upgrades wait for another one. Returns what to do first, or '' if it is for sale.
 export function lockedBy(id, l) {

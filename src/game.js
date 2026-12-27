@@ -15,7 +15,9 @@ export const MARKS = [0.25, 0.5, 0.75];
 const MARKS_FROM = 3; // the first three rooms go quickly enough without
 export const KNOW_HOW = 0.1;
 const MARK_BONUS = 0.06;
-const DONE = MARKS.length + 1; // in `got`: every quarter of the room is paid, and so is finishing it
+// In `got`: this room owes you nothing more. The first three rooms count one higher, because for a day they
+// were written down as 4 without paying anything.
+const DONE = MARKS.length + 1, doneAt = (area) => DONE + (area.step < MARKS_FROM ? 1 : 0);
 export const STRETCH = 0.12; // a little give, so a hold right at the edge of your reach still counts
 export const GOLD_BONUS = 25, SILVER_BONUS = 8;
 const GEAR_BONUS = 40, FINISH_BONUS = 0.2;
@@ -110,9 +112,10 @@ export class Game {
   missed(area) { return area.step < MARKS_FROM ? 0 : Math.max(0, MARKS.length - (this.got[area.id] ?? 0)) * area.worth * MARK_BONUS * this.stats.pay; }
   // You walked into a room. If it is spotless and was never celebrated, do that now, with the money you missed.
   enter(area) {
-    if (this.areaLeft[area.index] > 0 || this.got[area.id] === DONE) return false;
-    const bonus = this.missed(area);
-    this.got[area.id] = DONE;
+    if (this.areaLeft[area.index] > 0 || this.got[area.id] === doneAt(area)) return false;
+    // The first three rooms have no quarter bonuses, but an old save gets the same share for them, so every room pays.
+    const bonus = area.step < MARKS_FROM ? MARKS.length * area.worth * MARK_BONUS * this.stats.pay : this.missed(area);
+    this.got[area.id] = doneAt(area);
     this.gain(bonus); this.took(area, bonus);
     this.emit('area-done', { area, bonus, late: true });
     return true;
@@ -189,7 +192,7 @@ export class Game {
     }
     if (this.areaLeft[h.area] === 0) {
       const bonus = area.worth * FINISH_BONUS * this.stats.pay + this.missed(area);
-      this.got[area.id] = DONE;
+      this.got[area.id] = doneAt(area);
       this.gain(bonus); this.took(area, bonus);
       this.emit('area-done', { area, bonus });
     }
@@ -447,7 +450,7 @@ export class Game {
       this.areaLeft[h.area]--;
       if (h.route >= 0) this.routeLeft[h.route]--;
     }
-    this.got = {}; for (const a of this.gym.areas) { const n = s.got?.[a.id]; if (Number.isInteger(n) && n > 0) this.got[a.id] = Math.min(DONE, n); }
+    this.got = {}; for (const a of this.gym.areas) { const n = s.got?.[a.id]; if (Number.isInteger(n) && n > 0) this.got[a.id] = Math.min(doneAt(a), n); }
     this.stats = this.statsWith(); this.backPay = 0;
     this.payBack(s.rates ?? OLD_RATES, s.income);
     if (this.jobs < 0) {

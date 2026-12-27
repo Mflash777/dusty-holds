@@ -440,7 +440,9 @@ test('a room cleaned before its bonuses existed pays them once, when you walk in
   const s = JSON.parse(g.save()); delete s.got; const old = watch(new Game(gym)); assert.ok(old.load(JSON.stringify(s))); assert.equal(old.money, g.money);
   assert.ok(old.enter(mid)); assert.ok(Math.abs(old.money - g.money - quarters) < 1e-6 * g.money); assert.equal(seen.length, 1); assert.ok(seen[0][3]);
   const paid = old.money; assert.ok(!old.enter(mid)); const again = watch(new Game(gym)); assert.ok(again.load(old.save())); assert.ok(!again.enter(mid)); assert.equal(again.money, paid);
-  assert.ok(old.enter(gym.path[0])); assert.equal(old.money, paid); // the early rooms have no quarter bonuses, only the party
+  assert.ok(old.enter(gym.path[0])); const front = old.money - paid; assert.ok(front > 0); assert.ok(!old.enter(gym.path[0])); // the first rooms pay an old save too
+  s.got = { [gym.path[0].id]: 4 }; const day = watch(new Game(gym)); assert.ok(day.load(JSON.stringify(s))); assert.ok(day.enter(gym.path[0])); assert.ok(Math.abs(day.money - g.money - front) < 1e-6 * g.money); assert.ok(!day.enter(gym.path[0])); // marked done for a day without being paid
+  const kept = new Game(gym); assert.ok(kept.load(day.save())); assert.ok(!kept.enter(gym.path[0]));
   // A room that was part clean waits until it is spotless, then pays everything in one go.
   assert.ok(!old.enter(loft)); seen.length = 0; old.brush(ids(loft), 1, 1e9, true); const done = seen.filter((e) => e[0] === 'area-done'); assert.equal(done.length, 1); assert.ok(!old.enter(loft));
   const all = seen.reduce((n, e) => n + e[2], 0); assert.ok(Math.abs(all / loft.worth / old.stats.pay - finish / mid.worth / g.stats.pay - quarters / mid.worth / g.stats.pay) < 1e-9);

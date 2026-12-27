@@ -83,6 +83,9 @@ function banner(label, color, title, text, bonus, size = 0) {
   clearTimeout(bannerOff); bannerOff = setTimeout(() => { b.hidden = true; }, [3200, 5000, 7500][size]);
 }
 
+// A big bonus also shows up beside your money. With millions in the wallet the rounded total may not move at all.
+function landed(bonus) { if (!(bonus > 0)) return; $('landed')?.remove(); const e = make('div', '', '+' + cash(bonus)); e.id = 'landed'; $('wallet').append(e); setTimeout(() => e.remove(), 5000); }
+
 let dirtyAreas = true;
 game.emit = (type, d) => {
   if (type === 'trophy') { sound.trophy(); toast(d.trophy.name, `Achievement: ${d.trophy.text}. Paid ${cash(d.prize)}, and all pay +${TROPHY_PAY * 100}%`, `var(--${d.trophy.color})`, d.trophy.icon); }
@@ -94,8 +97,8 @@ game.emit = (type, d) => {
     if (h.silver) { sound.silver(); view.sparkle(h, 0xe6eef5, 26); toast('Silver hold', `Worth ${SILVER_BONUS} times the usual: ${cash(d.value)}`, 'var(--silver)', 'silver'); }
   }
   if (type === 'gear') { sound.gold(); toast(GEAR[d.hold.gear], `Found behind the chalk. ${game.gear.length} of ${gym.gearCount} lost items. Reward: ${cash(d.bonus)}`, 'var(--purple)', 'gift'); }
-  if (type === 'mark') { sound.mark(d.mark); banner(MARKS[d.mark - 1] * 100 + '%', ROOM_COLOR[d.area.id], `${d.area.name}: ${['a quarter', 'half', 'three quarters'][d.mark - 1]} clean`, `You know these holds now. You and your helpers scrub ${Math.round(KNOW_HOW * 100 * d.mark)}% faster in here`, d.bonus, 1); }
-  if (type === 'area-done') { sound.spotless(); view.celebrate(d.area); banner(icon('sparkle'), ROOM_COLOR[d.area.id], `${d.area.name} is spotless!`, d.late && d.bonus ? 'You cleaned this before its quarter bonuses existed. Here they are' : `All ${d.area.count.toLocaleString()} holds, clean. ${gym.areas.filter((a) => !game.areaLeft[a.index]).length} of ${gym.areas.length} rooms done`, d.bonus, 2); }
+  if (type === 'mark') { landed(d.bonus); sound.mark(d.mark); banner(MARKS[d.mark - 1] * 100 + '%', ROOM_COLOR[d.area.id], `${d.area.name}: ${['a quarter', 'half', 'three quarters'][d.mark - 1]} clean`, `You know these holds now. You and your helpers scrub ${Math.round(KNOW_HOW * 100 * d.mark)}% faster in here`, d.bonus, 1); }
+  if (type === 'area-done') { landed(d.bonus); sound.spotless(); view.celebrate(d.area); banner(icon('sparkle'), ROOM_COLOR[d.area.id], `${d.area.name} is spotless!`, d.late ? 'You cleaned this before room bonuses were added. Here is yours' : `All ${d.area.count.toLocaleString()} holds, clean. ${gym.areas.filter((a) => !game.areaLeft[a.index]).length} of ${gym.areas.length} rooms done`, d.bonus, 2); }
   if (type === 'route') {
     if (d.byHelper) { if (performance.now() - helperToast > 9000) { helperToast = performance.now(); toast(`Helpers finished ${d.route.name}`, `V${d.route.grade} route bonus: ${cash(d.bonus)}`, hex(d.route.color), 'route'); } }
     else { sound.route(d.flash); d.route.holds.forEach((id, i) => { view.sparkle(gym.holds[id], d.route.color, 6); view.popHold(gym.holds[id]); view.flash(id, i * 0.13); }); banner('V' + d.route.grade, hex(d.route.color), d.flash ? 'Route flashed!' : 'Route clean!', d.flash ? `${d.route.name}, one combo, bonus x1.5` : d.route.name, d.bonus); }

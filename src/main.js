@@ -10,6 +10,9 @@ import { View, ROOM_COLOR, the } from './view.js';
 import { ClimbRoom } from './climbroom.js';
 import { Sound } from './sound.js';
 import { Scene } from './story.js';
+import { lesson, advance } from './tutorial.js';
+import { menuCamera } from './menucam.js';
+import { PRACTICE } from './coach.js';
 import { Players, OLD_SAVE, SLOTS, describe, pack, unpack, canLock } from './players.js';
 import { setUpDesktop } from './desktop.js';
 import { Cloud, connect } from './cloud.js';
@@ -142,13 +145,14 @@ function lock() {
 }
 function setMode(m) {
   mode = m; keys.clear(); mouse = false; sound.scrub(false, 0, 0);
+  if (m === 'start' && coach) { coach = null; $('coach').hidden = true; freshGym(); }
   for (const s of ['start', 'shop', 'trophies', 'music', 'pause', 'win']) $(s).hidden = s !== m;
   $('hud').hidden = m === 'start' || m === 'scene' || m === 'credits'; $('credits').hidden = m !== 'credits'; if (m === 'credits') { rolled = 0; roll(0); $('skipcredits').focus(); } $('scene').hidden = m !== 'scene'; if (m === 'start') drawStart();
   if (m === 'play') { sound.start(); document.activeElement?.blur(); lock(); } else if (m === 'scene') { sound.start(); document.activeElement?.blur(); if (!document.pointerLockElement) lock(); } else if (document.pointerLockElement) document.exitPointerLock();
   if (m === 'shop') { mapClock = 0; drawShop(); $('closeshop').focus(); }
   if (m === 'music') { drawMusic(); $('closemusic').focus(); }
   if (m === 'trophies') { drawTrophies(); $('closetrophies').focus(); }
-  if (m === 'pause') { const p = players.list().find((q) => q.id === file?.id); $('whose').textContent = p ? `${p.name}, file ${file.slot}${lasting ? '' : '. Not kept when this tab closes: download it first'}` : ''; drawStats($('stats')); $('season2').hidden = !game.free; }
+  if (m === 'pause') { $('optsat').after(opts); const p = players.list().find((q) => q.id === file?.id); $('whose').textContent = p ? `${p.name}, file ${file.slot}${lasting ? '' : '. Not kept when this tab closes: download it first'}` : ''; drawStats($('stats')); $('season2').hidden = !game.free; $('skiptut').hidden = !game.tut && !coach; $('skiptut').textContent = coach ? 'End practice' : 'Skip the tutorial'; }
   if (m === 'win') drawStats($('winstats'));
   if (m !== 'start') { save(); if (m === 'pause') $('saved').textContent = !file ? '' : kept ? (online ? 'Progress saves online by itself' : 'Progress saved just now') : 'Not saving. Download your save file'; if (m === 'pause' || m === 'win') dispatchEvent(new Event('dusty-save')); }
 }
@@ -169,6 +173,9 @@ function play(name, then) {
 }
 const intro = () => play('intro', () => { game.intro = 1; toHall(); setMode('play'); });
 function toHall() { climbing.reset(); Object.assign(me, { x: ENTRANCE.x - 0.9, z: 29, y: 0, cam: 0, vx: 0, vy: 0, vz: 0, yaw: 1.35, pitch: 0.05 }); }
+$('tohome').onclick = () => { home = true; want = null; asking = null; drawStart(); };
+$('skiptut').onclick = () => { if (coach) { home = true; setMode('start'); return; } game.tut = 0; $('lesson').hidden = true; setMode('play'); };
+$('coachnext').onclick = () => { if (coach) coach.next = true; };
 $('skipscene').onclick = () => scene?.end();
 const near = (x, z, d) => Math.hypot(me.x - x, me.z - z) < d;
 const atKey = () => game.remaining === 0 && !game.key && near(KEY.x, KEY.z, 2.6), atExit = () => near(ENTRANCE.x, HALL.z, 2.4);
@@ -284,6 +291,7 @@ function drawMap() {
 // ---- input ----
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (coach && PRACTICE[coach.at].read && e.code === 'Enter') { e.preventDefault(); coach.next = true; return; }
   if (scene) { if (['Space', 'Enter', 'Escape'].includes(e.code)) { e.preventDefault(); scene.end(); } return; }
   if (mode === 'credits') { if (['Space', 'Enter', 'Escape'].includes(e.code)) { e.preventDefault(); setMode('win'); } return; }
   if (e.code === 'KeyQ' && (mode === 'play' || mode === 'shop')) { e.preventDefault(); setMode(mode === 'play' ? 'shop' : 'play'); return; }
@@ -329,14 +337,61 @@ $('sens').oninput = (e) => { prefs.sens = +e.target.value; keep(); };
 $('qual').onchange = (e) => { prefs.quality = e.target.value; prefs.auto = false; view.setQuality(prefs.quality); keep(); };
 
 // ---- start screen: pick a player, then a save file ----
-let who = null, asking = null, note = '', cloud = online ? 'wait' : account ? 'login' : 'off'; // who: signed in as; asking: 'new', or the player whose password we need
+let who = null, asking = null, home = true, want = null, note = '', cloud = online ? 'wait' : account ? 'login' : 'off'; // who: signed in as; asking: 'new', or the player whose password we need
+const opts = $('opts'); // the sound, mouse and graphics controls: one set, shown on the pause screen or from home
 const say = (text) => { note = text; if (mode === 'start') drawStart(); };
 const button = (cls, text, go) => { const b = make('button', cls, text); b.type = 'button'; b.onclick = go; return b; };
 // Ask twice before anything is lost for good.
 const twice = (text, sure, go) => { const b = button('plain', text, () => { if (b.dataset.sure) return go(); b.dataset.sure = 1; b.textContent = sure; b.classList.add('danger'); setTimeout(() => { delete b.dataset.sure; b.textContent = text; b.classList.remove('danger'); }, 4000); }); return b; };
 function face(p) { const e = make('div', 'hold', [...p.name][0].toUpperCase()); e.style.setProperty('--c', `var(--${p.color})`); return e; }
 function field(label, type, more = {}) { const l = make('label', 'field', label), i = make('input'); Object.assign(i, { type, maxLength: 64, autocomplete: 'off', ...more }); l.append(i); return [l, i]; }
+// The home screen. What was picked there is carried through signing in, then done on the file list.
+function goFrom(pick) {
+  home = false; want = pick;
+  const last = players.last;
+  if (!who && last && cloud !== 'login') signIn(last); else drawStart();
+}
+function drawHome() {
+  const last = players.last, saved = last && Array.from({ length: SLOTS }, (_, i) => players.best(last.id, i + 1)).some(Boolean);
+  const items = [...(saved ? [['Continue', () => goFrom('continue')]] : []), ['New game', () => goFrom('new')], ['Load game', () => goFrom(null)], ['Settings', () => { home = false; want = 'settings'; drawStart(); }], ['How to play', startPractice]];
+  $('menu').replaceChildren(...items.map(([text, go], i) => button(i ? '' : 'first', text, go)));
+  $('menu').firstChild.focus();
+}
+// ---- how to play: a practice gym with a spotlight on one thing at a time ----
+let coach = null;
+function freshGym() {
+  game.restart(); setAuto(false); climbing.reset(); walked = 0;
+  Object.assign(me, { x: 0, z: 24.5, y: 0, cam: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: 0 }); $('toasts').replaceChildren(); shopKey = '';
+  view.refreshChalk(); view.refreshAreas(); view.moveDoors(9);
+}
+function startPractice() {
+  home = false; want = null; file = null; // no file, so nothing is saved
+  freshGym(); game.intro = 1; coach = { at: 0, next: false }; setMode('play');
+}
+function drawCoach() {
+  const step = PRACTICE[coach.at];
+  if (step.done(game, { walked, mode, auto, next: coach.next })) {
+    coach.at++; coach.next = false; sound.mark(1);
+    if (!PRACTICE[coach.at]) { home = true; setMode('start'); return; }
+    if (PRACTICE[coach.at].title === 'Buy one') { game.money = Math.max(game.money, 200); shopKey = ''; }
+    return;
+  }
+  const e = step.at && document.querySelector(step.at), r = e?.getBoundingClientRect(), seen = r && r.width > 0, spot = $('spot'), card = $('coachcard');
+  $('coach').hidden = mode === 'pause' && step.at !== '#opts'; spot.hidden = !seen; // out of the way if you pause partway through
+  if (seen) {
+    const pad = step.at === '#dot' ? 34 : 6;
+    Object.assign(spot.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px` });
+    spot.classList.toggle('ring', step.at === '#dot' || step.at === '#guide'); // no dimming while you aim or walk
+  }
+  card.classList.toggle('low', !!seen && r.top + r.height / 2 < innerHeight / 2);
+  $('coachat').textContent = `How to play ${coach.at + 1} of ${PRACTICE.length}`; $('coacht').textContent = step.title; $('coachx').textContent = step.text;
+  $('coachnext').hidden = !step.read; $('coachnext').textContent = coach.at === PRACTICE.length - 1 ? 'Finish (Enter)' : 'Next (Enter)';
+}
 function drawStart() {
+  const atHome = home && !note && !!view; $('start').classList.toggle('home', atHome); $('home').hidden = !atHome;
+  if (atHome) return drawHome();
+  if (want === 'settings') { for (const id of ['intro', 'fleeting', 'account']) $(id).hidden = true; document.querySelector('.how').hidden = true; $('entry').hidden = false; $('entry').replaceChildren(make('h2', '', 'Settings'), opts); return; }
+  $('entry').hidden = false; document.querySelector('.how').hidden = true;
   $('fleeting').hidden = lasting || online || cloud === 'login'; $('account').hidden = !(account && cloud === 'off');
   const box = $('entry'), list = players.list(), me = list.find((p) => p.id === who), p = list.find((q) => q.id === asking);
   $('intro').hidden = list.length > 0 && !note; $('intro').textContent = note || gym.holds.length.toLocaleString() + ' climbing holds, all caked in chalk. You have a hand brush. Clean every route, open every room.'; $('intro').classList.toggle('note', !!note); note = '';
@@ -439,13 +494,15 @@ function drawFiles(box, p) {
       acts.append(twice('Erase', 'Erase for good?', () => { players.erase(p.id, n); drawStart(); }));
     } else {
       const pick = make('input'); pick.type = 'file'; pick.accept = '.json,application/json'; pick.hidden = true; pick.onchange = () => pick.files[0] && upload(p.id, n, pick.files[0]);
-      const go = button('go', 'New game', () => openFile(p.id, n)); first ??= { go, at: -1 };
+      const go = button('go new', 'New game', () => openFile(p.id, n)); first ??= { go, at: -1 };
       t.append(make('b', '', `File ${n}: empty`)); acts.append(go, button('plain', 'Load a save file', () => pick.click()), pick);
     }
     card.append(t, acts); list.append(card);
   }
   const foot = make('div', 'row'); foot.append(make('span', 'fine', online ? 'Files save online by themselves. Log in on any computer to carry on.' : 'Files save by themselves in this browser. Download one to back it up or move it to another computer.'), twice(online && account ? 'Delete my account' : 'Remove this player', online && account ? 'Delete it and all files?' : 'Remove player and all files?', () => { if (online && account) return leaveAccount(true); players.remove(p.id); who = null; drawStart(); }));
   box.replaceChildren(top, list, foot); first.go.focus();
+  const pick = want; want = null;
+  if ((pick === 'continue' && first.at >= 0) || (pick === 'new' && list.querySelector('.go.new'))) (pick === 'new' ? list.querySelector('.go.new') : first.go).click();
 }
 function download(id, slot) {
   const p = players.list().find((q) => q.id === id), a = make('a'); let text; try { text = pack(p.name, players.best(id, slot)); } catch { say('That file is damaged, so it cannot be downloaded.'); return; }
@@ -460,6 +517,7 @@ async function upload(id, slot, f) {
   players.keep(id, slot, text); drawStart();
 }
 function openFile(id, slot) {
+  want = null; home = false;
   const { text, spare } = players.read(id, slot);
   game.restart();
   // If the newest save is damaged, fall back to the copy from last time. Never throw away one we could not read.
@@ -473,7 +531,7 @@ function openFile(id, slot) {
   climbing.reset();
   Object.assign(me, { x: 0, z: 24.5, y: 0, cam: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: 0 }); $('toasts').replaceChildren(); shopKey = '';
   view.refreshChalk(); view.refreshAreas(); view.moveDoors(9);
-  if (game.intro) setMode('play'); else intro();
+  if (game.intro) setMode('play'); else { game.tut = 1; walked = 0; intro(); }
   if (sound.music && !owned(openRooms()).some((t) => t.id === sound.music.id)) sound.music.play(nextTrack(null, openRooms(), prefs.off));
   if (text && !used) toast('Could not read that save', 'Starting over. The damaged copy was kept', 'var(--red)', 'lock');
   else if (game.backPay) toast(`You got ${cash(game.backPay)} in back pay`, 'Some rooms pay more now, so chalk you already sold there was topped up', 'var(--green)', 'pay');
@@ -576,7 +634,7 @@ function hud(dt) {
     : doorNear ? (next.id !== doorNear ? `Open ${the(next.name)} first` : game.short(next) ? `Clean ${game.short(next).toLocaleString()} more holds in ${the(game.before(next).name)} to open this` : game.areaPrice(next) <= game.money ? `Press E to open ${the(next.name)}${game.areaPrice(next) < next.cost ? ' for all the money you have' : ''}` : `${next.name} costs ${cash(game.areaPrice(next))}. Short? Press Q and sell an upgrade`)
     : full ? `Bag full. Sell at the ${roomAt(me.x, me.z).id === 'front' ? 'front desk' : 'green chalk drop in this room'}` : aim?.state === 'high' && (mouse || auto) ? tooHigh() : aim?.state === 'far' && mouse ? 'Too far. Walk up to the wall'
     : game.sales === 0 && game.scrubbed >= 10 && game.bagValue ? 'Follow the green marker and sell your chalk'
-    : canBuy && game.time < 900 && !game.bagValue ? 'You can afford an upgrade. Press Q' : game.scrubbed < 1 ? 'Hold click on a chalky hold, or press F to scrub by itself' : '';
+    : game.tut ? '' : canBuy && game.time < 900 && !game.bagValue ? 'You can afford an upgrade. Press Q' : game.scrubbed < 1 ? 'Hold click on a chalky hold, or press F to scrub by itself' : '';
 }
 function tooHigh() {
   const need = aim.need;
@@ -638,11 +696,17 @@ function autoQuality(dt) {
   toast('Graphics turned down', 'To keep the game smooth. You can change this in the pause menu.');
 }
 
+let walked = 0; // metres since the tutorial began
+function drawLesson() {
+  const s = lesson(game); $('lesson').hidden = !s; if (!s) return;
+  if (advance(game, { walked, shop: mode === 'shop' })) { sound.mark(1); if (!game.tut) toast('You know the basics', 'Now get the gym spotless', 'var(--green)', 'sparkle'); save(); return; }
+  $('lessonat').textContent = `Tutorial ${s.at} of ${s.of}`; $('lessont').textContent = s.title; $('lessonx').textContent = s.text;
+}
 let last = 0, idle = 0, ready, readyFor; // ready: the room you could open now, if any
 function step(dt) {
   if (mode === 'play' && climbing.inside) { game.tick(dt); hud(dt); climbing.update(dt, me, keys); } // hud first: the room writes its own hint over it
   else if (mode === 'play') {
-    move(dt); aim = findAim();
+    const from = { x: me.x, z: me.z }; move(dt); walked += Math.hypot(me.x - from.x, me.z - from.z); aim = findAim();
     const on = scrub(dt);
     game.tick(dt);
     { const here = roomAt(me.x, me.z).id, room = gym.areas.find((a) => a.id === here); if (room) game.enter(room); }
@@ -652,8 +716,10 @@ function step(dt) {
   else if (mode === 'credits') roll(dt);
   else if (mode === 'scene') { const c = view.camera.position; view.mood(dt, c.x, Math.min(35, c.z)); scene?.step(dt); }
   else if (mode === 'start') {
-    idle += dt * 0.06; const c = view.camera; c.position.set(Math.sin(idle) * 19, 4.2, Math.cos(idle) * 9 + 14); c.lookAt(Math.sin(idle * 0.7) * 24, 3.4, -30); view.ring.visible = false;
+    idle += dt * 0.06; const c = view.camera, at = menuCamera(idle); c.position.set(at.x, at.y, at.z); c.lookAt(...at.look); view.ring.visible = false;
   }
+  if (mode === 'play' || mode === 'shop') drawLesson();
+  if (coach) drawCoach();
   view.daylight(scene ? scene.time : game.time); view.entrance.step(dt, game.key); view.moveDoors(dt); view.stepPops(dt); view.stepFlashes(dt); view.stepDust(dt); view.drawPeople(mode === 'play' || mode === 'shop' ? dt : 0, !scene && mode !== 'start'); view.stepParticles(dt);
   { const a = game.nextArea(), now = a && !game.short(a) ? a.id : null; if (now !== ready) { if (now && file && readyFor === file) toast(`${a.name} can be opened`, `You cleaned enough of ${the(game.before(a).name)}. It costs ${cash(a.cost)}`, ROOM_COLOR[now], 'door'); ready = now; readyFor = file; view.refreshAreas(); } readyFor = file; }
   if ((areaClock -= dt) < 0 && dirtyAreas) { areaClock = 1; dirtyAreas = false; for (const p of view.areaPaint) p(); }

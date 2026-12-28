@@ -39,6 +39,7 @@ export class Game {
   }
   // Back to the very first minute.
   restart() {
+    this.tut = 0;
     Object.assign(this, { time: 0, earned: 0, best: 0, golds: 0, silvers: 0, sales: 0, scrubbed: 0, routes: 0, flashes: 0, topGrade: 0, helped: 0, season: 1, jobs: 0, paid: 0, owed: [], gear: [], trophies: [], intro: 0 });
     this.fresh();
   }
@@ -393,7 +394,7 @@ export class Game {
       bits += n.toString(16);
     }
     const totals = Object.fromEntries(TOTALS.map((k) => [k, this[k]]));
-    return JSON.stringify({ v: SAVE_VERSION, bits, ...totals, levels: this.levels, spent: this.spent, income: this.income, got: this.got, climbs: this.climbs, prizes: this.prizes, rates: Object.fromEntries(this.gym.areas.map((a) => [a.id, a.pay])), unlocked: this.unlocked, layout: this.layout(), at: Date.now() });
+    return JSON.stringify({ v: SAVE_VERSION, bits, ...totals, levels: this.levels, spent: this.spent, income: this.income, got: this.got, tut: this.tut, climbs: this.climbs, prizes: this.prizes, rates: Object.fromEntries(this.gym.areas.map((a) => [a.id, a.pay])), unlocked: this.unlocked, layout: this.layout(), at: Date.now() });
   }
 
   // Every save says which rooms it was made for and how many holds each had. When an update changes the
@@ -450,6 +451,7 @@ export class Game {
     if (!UPGRADES.every((u) => Number.isInteger(s.levels[u.id]) && s.levels[u.id] >= 0 && s.levels[u.id] <= u.max)) return false;
     for (const k of TOTALS) this[k] = s[k];
     this.updated = moved; this.levels = Object.fromEntries(UPGRADES.map((u) => [u.id, s.levels[u.id]]));
+    this.tut = Number.isInteger(s.tut) && s.tut > 0 ? s.tut : 0;
     this.climbs = Array.isArray(s.climbs) ? s.climbs.filter((c) => typeof c === 'string') : [];
     this.prizes = Array.isArray(s.prizes) ? [...new Set(s.prizes)].filter((c) => Object.hasOwn(PRIZES, c)) : [];
     // Saves from before selling back have no receipts: resale() then goes by the list price.

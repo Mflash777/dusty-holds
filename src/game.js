@@ -3,6 +3,7 @@ import { KINDS, DESK, ROOM, STAIRS, roomAt, groundY, nextDoor, keepOut } from '.
 import { walk, standOff, around } from './body.js';
 import { JOBS, jobAfterUpdate } from './jobs.js';
 import { ACHIEVEMENTS } from './achievements.js';
+import { PRIZES } from './climb.js';
 import { UPGRADES, UPGRADE, costOf, lockedBy, nextReach, statsFor, upgradeLevels, keptBy, RESALE, TROPHY_CASH } from './economy.js';
 
 export const SAVE_VERSION = 6;
@@ -47,6 +48,8 @@ export class Game {
     const { gym } = this;
     this.levels = Object.fromEntries(UPGRADES.map((u) => [u.id, 0]));
     this.spent = {}; // what each level of each upgrade really cost you
+    this.climbs = []; // problems topped in the climbing room
+    this.prizes = []; // the ones that have paid you. Kept apart, so a climb topped before prizes existed still pays
     this.income = {}; // what each room's holds have paid you
     this.got = {}; // how many of each room's bonuses you have had. Saves from before this was kept have none
     this.backPay = 0; // paid out when this save was opened, because an update raised a room's rate
@@ -200,6 +203,14 @@ export class Game {
   }
 
   gain(v) { this.money += v; this.earned += v; }
+
+  // You topped a climb. Returns what it paid: its prize the first time, then nothing.
+  topClimb(id) {
+    if (!this.climbs.includes(id)) this.climbs.push(id);
+    if (this.prizes.includes(id)) return 0;
+    this.prizes.push(id); this.gain(PRIZES[id]);
+    return PRIZES[id];
+  }
   took(area, v) { this.income[area.id] = (this.income[area.id] ?? 0) + v; }
 
   // Saves from before `income` was kept: work it out from the clean holds and routes, at today's rates.
@@ -382,7 +393,7 @@ export class Game {
       bits += n.toString(16);
     }
     const totals = Object.fromEntries(TOTALS.map((k) => [k, this[k]]));
-    return JSON.stringify({ v: SAVE_VERSION, bits, ...totals, levels: this.levels, spent: this.spent, income: this.income, got: this.got, rates: Object.fromEntries(this.gym.areas.map((a) => [a.id, a.pay])), unlocked: this.unlocked, layout: this.layout(), at: Date.now() });
+    return JSON.stringify({ v: SAVE_VERSION, bits, ...totals, levels: this.levels, spent: this.spent, income: this.income, got: this.got, climbs: this.climbs, prizes: this.prizes, rates: Object.fromEntries(this.gym.areas.map((a) => [a.id, a.pay])), unlocked: this.unlocked, layout: this.layout(), at: Date.now() });
   }
 
   // Every save says which rooms it was made for and how many holds each had. When an update changes the
@@ -439,6 +450,8 @@ export class Game {
     if (!UPGRADES.every((u) => Number.isInteger(s.levels[u.id]) && s.levels[u.id] >= 0 && s.levels[u.id] <= u.max)) return false;
     for (const k of TOTALS) this[k] = s[k];
     this.updated = moved; this.levels = Object.fromEntries(UPGRADES.map((u) => [u.id, s.levels[u.id]]));
+    this.climbs = Array.isArray(s.climbs) ? s.climbs.filter((c) => typeof c === 'string') : [];
+    this.prizes = Array.isArray(s.prizes) ? [...new Set(s.prizes)].filter((c) => Object.hasOwn(PRIZES, c)) : [];
     // Saves from before selling back have no receipts: resale() then goes by the list price.
     this.spent = {}; for (const u of UPGRADES) if (Array.isArray(s.spent?.[u.id])) this.spent[u.id] = Array.from({ length: this.levels[u.id] }, (_, i) => { const list = costOf(u, i), v = s.spent[u.id][i]; return num(v) ? Math.min(v, list) : list; });
     if (this.levels.chute && !this.spent.chute) this.spent.chute = [40000]; // what it cost before it went up

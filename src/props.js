@@ -51,7 +51,18 @@ export function decorate(view) {
   const chalkBucket = (x, z, y = 0) => at(x, y, z, 0, (p) => { p(tube(0.2, 0.3, 20, 0.16), mat(hues[Math.floor(rand() * 8)], 0.75), 0, 0.15, 0); p(tube(0.18, 0.02, 20), white, 0, 0.27, 0); for (let i = 0; i < 5; i++) p(box(0.07, 0.05, 0.05), white, (rand() - 0.5) * 0.2, 0.3, (rand() - 0.5) * 0.2, rand() * 3); });
   const crate = (x, z, ry, y = 0) => at(x, y, z, ry, (p) => { for (const s of [-1, 1]) { p(box(0.8, 0.36, 0.03), wood, 0, 0.2, s * 0.27); p(box(0.03, 0.36, 0.54), wood, s * 0.4, 0.2, 0); } p(box(0.8, 0.03, 0.54), wood, 0, 0.03, 0); for (let i = 0; i < 16; i++) p(ball(0.08 + rand() * 0.06).scale(1.2, 0.75, 1), mat(hues[i % 8], 0.75), (rand() - 0.5) * 0.6, 0.3 + rand() * 0.14, (rand() - 0.5) * 0.36, rand() * 3); });
   const pads = (x, z, ry, n = 4, y = 0) => at(x, y, z, ry, (p) => { for (let i = 0; i < n; i++) p(soft(1.5, 0.17, 1.05, 0.05), mat([0x24406b, 0xb8322f, 0x2a2d33, 0x2f7d5b][i % 4], 0.6), (rand() - 0.5) * 0.12, 0.09 + i * 0.18, 0, (rand() - 0.5) * 0.12); });
-  const ladder = (x, z, ry, y = 0, h = 3) => at(x, y, z, ry, (p) => { for (const f of [-1, 1]) for (const s of [-1, 1]) p(box(0.06, h, 0.04).rotateX(f * 0.22), mat(0xffc21a, 0.5), s * 0.28, h / 2 - 0.03, f * h * 0.11); for (let i = 1; i < h / 0.32; i++) p(box(0.52, 0.03, 0.08), chrome, 0, i * 0.32, h * 0.22 - i * 0.07); });
+  // A folding stepladder: legs apart on the floor and together at the top, flat steps up the front.
+  const ladder = (x, z, ry, y = 0, h = 3) => at(x, y, z, ry, (p) => {
+    const yellow = mat(0xffc21a, 0.5), foot = h * 0.2, top = 0.09, lean = Math.atan((foot - top) / h), deep = (v) => foot - ((foot - top) * v) / h;
+    for (const f of [-1, 1]) for (const s of [-1, 1]) {
+      p(box(0.07, h / Math.cos(lean), 0.05).rotateX(-f * lean), yellow, s * 0.3, h / 2, (f * (foot + top)) / 2);
+      p(box(0.1, 0.05, 0.09), black, s * 0.3, 0.025, f * foot);
+    }
+    for (let v = 0.3; v < h - 0.2; v += 0.3) p(box(0.55, 0.04, 0.17), chrome, 0, v, deep(v)); // the steps
+    for (const v of [h * 0.28, h * 0.66]) p(box(0.55, 0.05, 0.03), yellow, 0, v, -deep(v)); // braces at the back
+    for (const s of [-1, 1]) p(box(0.02, 0.03, deep(h * 0.5) * 2), steel, s * 0.3, h * 0.5, 0); // the spreader that stops it folding
+    p(soft(0.7, 0.08, 0.34, 0.02), yellow, 0, h + 0.03, 0);
+  });
   const sofa = (x, z, ry, color, y = 0) => at(x, y, z, ry, (p) => { const m = mat(color, 0.95); p(soft(2, 0.32, 0.85, 0.1), m, 0, 0.28, 0); p(soft(2, 0.55, 0.24, 0.1), m, 0, 0.6, -0.34); for (const s of [-1, 1]) { p(soft(0.24, 0.5, 0.85, 0.1), m, s * 0.95, 0.42, 0); p(soft(0.8, 0.16, 0.62, 0.07), m, s * 0.42, 0.48, 0.05); } });
   const table = (x, z, y = 0) => at(x, y, z, 0, (p) => { p(tube(0.55, 0.04, 28), pale, 0, 0.44, 0); p(tube(0.04, 0.42), steel, 0, 0.22, 0); p(tube(0.28, 0.03, 20), steel, 0, 0.015, 0); p(tube(0.045, 0.1), white, 0.15, 0.51, 0.1); p(tube(0.045, 0.1), mat(0x1f7fff), -0.2, 0.51, -0.05); p(box(0.3, 0.02, 0.22), mat(0xf0283c), 0.05, 0.47, -0.25, 0.4); });
   const beanbag = (x, z, color, y = 0) => put(ball(0.5).scale(1, 0.62, 1), mat(color, 0.95), x, y + 0.28, z, 0);

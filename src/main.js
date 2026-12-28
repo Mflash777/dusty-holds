@@ -7,6 +7,7 @@ import { ACHIEVEMENTS } from './achievements.js';
 import { icon } from './icons.js';
 import { Game, COMBO_TIME, STRETCH, GOLD_BONUS, SILVER_BONUS, MARKS, KNOW_HOW, ENOUGH } from './game.js';
 import { View, ROOM_COLOR, the } from './view.js';
+import { ClimbRoom } from './climbroom.js';
 import { Sound } from './sound.js';
 import { Scene } from './story.js';
 import { Players, OLD_SAVE, SLOTS, describe, pack, unpack, canLock } from './players.js';
@@ -167,7 +168,7 @@ function play(name, then) {
   setMode('scene');
 }
 const intro = () => play('intro', () => { game.intro = 1; toHall(); setMode('play'); });
-function toHall() { Object.assign(me, { x: ENTRANCE.x - 0.9, z: 29, y: 0, cam: 0, vx: 0, vy: 0, vz: 0, yaw: 1.35, pitch: 0.05 }); }
+function toHall() { climbing.reset(); Object.assign(me, { x: ENTRANCE.x - 0.9, z: 29, y: 0, cam: 0, vx: 0, vy: 0, vz: 0, yaw: 1.35, pitch: 0.05 }); }
 $('skipscene').onclick = () => scene?.end();
 const near = (x, z, d) => Math.hypot(me.x - x, me.z - z) < d;
 const atKey = () => game.remaining === 0 && !game.key && near(KEY.x, KEY.z, 2.6), atExit = () => near(ENTRANCE.x, HALL.z, 2.4);
@@ -290,6 +291,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && (mode === 'play' || mode === 'trophies')) { setMode(mode === 'play' ? 'trophies' : 'play'); return; }
   if (e.code === 'Escape' && mode !== 'start' && mode !== 'win') { setMode(mode === 'play' ? 'pause' : 'play'); return; }
   if (mode !== 'play') return;
+  if (climbing.key(e.code, me)) return;
   if (e.code === 'KeyE' && atKey()) { game.takeKey(); return; }
   if (e.code === 'KeyE' && atExit()) { if (game.escape()) play('ending', () => setMode('credits')); else { sound.rattle(); } return; }
   if (e.code === 'KeyF') { setAuto(!auto); return; }
@@ -298,7 +300,7 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-$('c').addEventListener('mousedown', (e) => { if (mode === 'play' && e.button === 0) { mouse = true; if (!document.pointerLockElement) lock(); if (aim?.state === 'high' || aim?.state === 'far' || game.bagFull()) sound.no(); } });
+$('c').addEventListener('mousedown', (e) => { if (mode === 'play' && e.button === 0 && climbing.inside) { if (!document.pointerLockElement) lock(); climbing.click(me); } else if (mode === 'play' && e.button === 0) { mouse = true; if (!document.pointerLockElement) lock(); if (aim?.state === 'high' || aim?.state === 'far' || game.bagFull()) sound.no(); } });
 addEventListener('mouseup', () => { mouse = false; });
 addEventListener('mousemove', (e) => {
   if (mode !== 'play') return;
@@ -468,6 +470,7 @@ function openFile(id, slot) {
   if (old) players.keep(id, slot, used, '-before-update');
   if (used) players.keep(id, slot, game.save(), '-backup');
   setAuto(false); file = { id, slot }; players.claim(id, slot); players.last = id;
+  climbing.reset();
   Object.assign(me, { x: 0, z: 24.5, y: 0, cam: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: 0 }); $('toasts').replaceChildren(); shopKey = '';
   view.refreshChalk(); view.refreshAreas(); view.moveDoors(9);
   if (game.intro) setMode('play'); else intro();
@@ -568,7 +571,7 @@ function hud(dt) {
   if (cheap) { const p = game.price(cheap.id); $('goalt').textContent = able ? `${able} upgrade${able > 1 ? 's' : ''} ready` : `${cheap.id === 'tool' ? TOOLS[game.levels.tool + 1].name : cheap.name}, ${cash(p)}`; $('goalb').style.width = able ? '100%' : (game.money / p) * 100 + '%'; }
   goTo = findGuide();
   const next = game.nextArea(), canBuy = able > 0;
-  $('hint').textContent = atKey() ? 'Press E to take the key' : atExit() ? (game.key ? 'Press E to unlock the doors' : 'Locked until January. The spare key is in the office behind The Tower')
+  if (!climbing.inside) $('hint').textContent = climbing.nearDoor(me) ? 'Press E to go into the climbing room' : atKey() ? 'Press E to take the key' : atExit() ? (game.key ? 'Press E to unlock the doors' : 'Locked until January. The spare key is in the office behind The Tower')
     : doorNear === 'office' ? `Locked. Opens when all ${gym.holds.length.toLocaleString()} holds are clean`
     : doorNear ? (next.id !== doorNear ? `Open ${the(next.name)} first` : game.short(next) ? `Clean ${game.short(next).toLocaleString()} more holds in ${the(game.before(next).name)} to open this` : game.areaPrice(next) <= game.money ? `Press E to open ${the(next.name)}${game.areaPrice(next) < next.cost ? ' for all the money you have' : ''}` : `${next.name} costs ${cash(game.areaPrice(next))}. Short? Press Q and sell an upgrade`)
     : full ? `Bag full. Sell at the ${roomAt(me.x, me.z).id === 'front' ? 'front desk' : 'green chalk drop in this room'}` : aim?.state === 'high' && (mouse || auto) ? tooHigh() : aim?.state === 'far' && mouse ? 'Too far. Walk up to the wall'
@@ -637,7 +640,8 @@ function autoQuality(dt) {
 
 let last = 0, idle = 0, ready, readyFor; // ready: the room you could open now, if any
 function step(dt) {
-  if (mode === 'play') {
+  if (mode === 'play' && climbing.inside) { game.tick(dt); hud(dt); climbing.update(dt, me, keys); } // hud first: the room writes its own hint over it
+  else if (mode === 'play') {
     move(dt); aim = findAim();
     const on = scrub(dt);
     game.tick(dt);
@@ -677,10 +681,12 @@ async function goOnline() {
   } catch (e) { console.error(e); cloud = 'lost'; }
   clearTimeout(slow); drawStart();
 }
+let climbing;
 function boot() {
   try { view = new View($('c'), gym, game); } catch (err) {
     $('entry').replaceChildren(make('p', '', 'This browser cannot draw 3D')); console.error(err); return;
   }
+  climbing = new ClimbRoom(view, game, { sound, banner, save });
   if (prefs.quality !== 'high') view.setQuality(prefs.quality);
   if (account) {
     const send = () => { save(); players.store.pump?.(true); }; // whatever is unsaved goes up when you look away or leave
@@ -690,4 +696,4 @@ function boot() {
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
 setTimeout(boot, 30); // let the start screen paint first
-if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.chalk = { play, intro, get scene() { return scene; }, sound, players, openFile, game, gym, me, KINDS, step, setMode, get view() { return view; }, hold: (v) => { mouse = v; }, get aim() { return aim; }, get mode() { return mode; } }; // for testing
+if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.chalk = { get climbing() { return climbing; }, play, intro, get scene() { return scene; }, sound, players, openFile, game, gym, me, KINDS, step, setMode, get view() { return view; }, hold: (v) => { mouse = v; }, get aim() { return aim; }, get mode() { return mode; } }; // for testing

@@ -60,7 +60,7 @@ Finished walls never change, because saves remember holds by number. To make the
 
 ## Credits
 
-@mflash777 and @hd2021
+@mflash777 and @hd011
 
 Built with [three.js](https://threejs.org).
 

@@ -5,3 +5,4 @@ rescued-saves/
 itch/game/
 server/address.txt
 *.sqlite
+server/worker-beta.js

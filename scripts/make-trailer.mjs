@@ -112,7 +112,7 @@ async function film(W, H) {
       write(tall ? 'DUSTY' : 'DUSTY HOLDS', H / 2 - (tall ? 130 : 30) * U, tall ? 180 : 150);
       if (tall) write('HOLDS', H / 2 + 40 * U, 180);
       write('Scrub. Open. Climb.', H / 2 + (tall ? 190 : 80) * U, 40, '#ffc21a', 700);
-      write('@mflash777 and @hd011', H - 70 * U, 28, '#c3cddd', 600);
+      write('@mflash777', H - 70 * U, 28, '#c3cddd', 600);
     } else if (shot.scene) {
       const fade = +document.getElementById('fade').style.opacity || 0, line = document.getElementById('line');
       g.fillStyle = `rgba(5,7,12,${fade})`; g.fillRect(0, 0, W, H);

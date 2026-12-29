@@ -4,15 +4,52 @@
 const DAY = 86400, SESSION = 90 * DAY, WINDOW = 900; // seconds
 const MAX_DOC = 32000, MAX_DOCS = 24; // a save is about 6 KB, and an account holds about 18 documents
 const LIMIT = { pair: 10, name: 100, ip: 60, signups: 20 }; // wrong passwords per 15 minutes; new accounts per day from one address
+const TESTERS = 75; // how many people get into the beta
+const GAME = ''; // scripts/build-beta.mjs puts the game here
 const KEY = /^chalk-gym-[a-z0-9:-]{1,60}$/;
 const TABLES = [
   'CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY, name TEXT NOT NULL, lower TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, hash TEXT NOT NULL, made INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, player INTEGER NOT NULL, ends INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS sessions_player ON sessions (player)',
   'CREATE TABLE IF NOT EXISTS docs (player INTEGER NOT NULL, id TEXT NOT NULL, v TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (player, id))',
+  'CREATE TABLE IF NOT EXISTS beta (player INTEGER PRIMARY KEY)',
   'CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, count INTEGER NOT NULL, ends INTEGER NOT NULL)',
 ];
 const HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '86400' };
+const page = (html) => new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+// The invite page. It works out the same proof from the password as src/account.js, then asks for a spot and the game.
+const INVITE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dusty Holds beta</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#171a22;color:#eef;font:16px system-ui,sans-serif}form{width:min(320px,90vw);display:grid;gap:12px}h1{margin:0}p{margin:0;color:#c3cddd}input,button{font:inherit;padding:12px;border-radius:8px;border:0}button{background:#ffb02e;color:#1b1b1b;font-weight:700;cursor:pointer}</style>
+<form><h1>Dusty Holds beta</h1><p>The first ${TESTERS} testers get in. Make a name and password, or use yours to come back.</p>
+<input name="who" placeholder="Name" maxlength="16" autocomplete="username" required><input name="pass" type="password" placeholder="Password (8 or more)" minlength="8" autocomplete="current-password" required>
+<button name="new">Get my spot</button><button name="back">I already have one</button><p id="say"></p></form>
+<script>
+const form = document.querySelector('form'), say = document.getElementById('say');
+const hex = (b) => [...new Uint8Array(b)].map((n) => n.toString(16).padStart(2, '0')).join('');
+async function proofOf(name, password) {
+  const enc = new TextEncoder(), key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('dusty-holds:' + name.trim().replace(/ +/g, ' ').toLowerCase()), iterations: 310000 }, key, 256));
+}
+async function ask(method, path, token, data) {
+  const r = await fetch(path, { method, headers: token ? { Authorization: 'Bearer ' + token } : {}, body: data && JSON.stringify(data) });
+  if (!r.ok) throw new Error((await r.json()).error);
+  return r;
+}
+async function play(token) {
+  await ask('POST', '/join', token);
+  const game = await (await ask('GET', '/game', token)).text();
+  document.open(); document.write(game); document.close();
+}
+form.onsubmit = async (e) => {
+  e.preventDefault(); say.textContent = 'One moment...';
+  try {
+    const name = form.who.value, proof = await proofOf(name, form.pass.value);
+    const who = await (await ask('POST', e.submitter.name === 'back' ? '/login' : '/signup', '', { name, proof })).json();
+    localStorage.setItem('dusty-holds-session', JSON.stringify(who));
+    await play(who.token);
+  } catch (err) { say.textContent = err.message; }
+};
+</script>`;
 const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: HEADERS });
 class Stop extends Error { constructor(status, error, more) { super(error); this.reply = reply(status, { error, ...more }); } }
 
@@ -64,6 +101,14 @@ async function logIn(req, db, ip) {
   return session(db, p.id, p.name);
 }
 
+const tester = (db, player) => db.prepare('SELECT 1 AS yes FROM beta WHERE player = ?').bind(player).first();
+async function join(db, player) {
+  // One statement, so two people arriving together cannot both take the last spot.
+  await db.prepare('INSERT INTO beta (player) SELECT ?1 WHERE (SELECT COUNT(*) FROM beta) < ?2 ON CONFLICT (player) DO NOTHING').bind(player, TESTERS).run();
+  if (!(await tester(db, player))) throw new Stop(403, 'Sorry, the beta is full');
+  return reply(200, {});
+}
+
 async function docs(req, db, player, id) {
   if (!id) { const { results } = await db.prepare('SELECT id, v, n FROM docs WHERE player = ?').bind(player).all(); return reply(200, { docs: results }); }
   if (!KEY.test(id)) throw new Stop(400, 'Not understood');
@@ -88,6 +133,7 @@ async function docs(req, db, player, id) {
 async function handle(req, env) {
   const db = env.DB, [, what, id] = new URL(req.url).pathname.split('/').map(decodeURIComponent);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: HEADERS });
+  if (what === 'beta' && req.method === 'GET') return page(INVITE);
   if (!db) throw new Stop(500, 'The database is not connected yet. Add a D1 binding called DB');
   await setUp(db);
   if (!what) { await db.prepare('SELECT 1').first(); return reply(200, { ok: true, game: 'Dusty Holds' }); }
@@ -97,9 +143,14 @@ async function handle(req, env) {
   const token = await sha((req.headers.get('Authorization') ?? '').replace(/^Bearer /, ''));
   const me = await db.prepare('SELECT s.player AS id, p.lower FROM sessions s JOIN players p ON p.id = s.player WHERE s.token = ? AND s.ends > ?').bind(token, now()).first();
   if (!me) throw new Stop(401, 'Log in again');
+  if (req.method === 'POST' && what === 'join') return join(db, me.id);
+  if (req.method === 'GET' && what === 'game') {
+    if (!(await tester(db, me.id))) throw new Stop(403, 'You are not in the beta');
+    return page(env.GAME ?? GAME);
+  }
   if (what === 'docs') return docs(req, db, me.id, id);
   if (req.method === 'POST' && what === 'logout') { await db.prepare('DELETE FROM sessions WHERE token = ?').bind(token).run(); return reply(200, {}); }
-  if (req.method === 'DELETE' && what === 'account') { await db.batch(['docs', 'sessions'].map((t) => db.prepare(`DELETE FROM ${t} WHERE player = ?`).bind(me.id)).concat(db.prepare('DELETE FROM players WHERE id = ?').bind(me.id))); return reply(200, {}); }
+  if (req.method === 'DELETE' && what === 'account') { await db.batch(['docs', 'sessions', 'beta'].map((t) => db.prepare(`DELETE FROM ${t} WHERE player = ?`).bind(me.id)).concat(db.prepare('DELETE FROM players WHERE id = ?').bind(me.id))); return reply(200, {}); }
   throw new Stop(404, 'Nothing here');
 }
 export default {

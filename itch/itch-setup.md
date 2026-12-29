@@ -60,7 +60,7 @@ Go to https://itch.io/game/new (make an account first if you need one).
 >
 > Best on a computer with a keyboard and mouse. Made with help from Claude, an AI.
 >
-> By @mflash777 and @hd2021
+> By @mflash777
 
 If accounts are on, add this too:
 

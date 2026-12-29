@@ -59,3 +59,17 @@ test('saves follow the account, and the computer that opened a file last wins', 
 test('without a database the server says what is missing', async () => {
   const r = await worker.fetch(new Request(at), {}); assert.equal(r.status, 500); assert.match((await r.json()).error, /binding called DB/); assert.equal((await call('GET', '/')).ok, true);
 });
+
+test('the beta lets in the first 75 testers and nobody else', async () => {
+  const env2 = { ...env, GAME: '<title>the game</title>' };
+  const ask = async (method, path, token, data, from = '9.9.9.9') => { const r = await worker.fetch(new Request(at + path, { method, headers: { 'CF-Connecting-IP': from, Authorization: 'Bearer ' + (token ?? '') }, body: data && JSON.stringify(data) }), env2); return { status: r.status, type: r.headers.get('Content-Type'), text: await r.text() }; };
+  const join = async (i) => { const { text } = await ask('POST', '/signup', '', { name: 'tester ' + i, proof: proof('a') }, '10.0.0.' + i); const { token } = JSON.parse(text); return { token, ...(await ask('POST', '/join', token)) }; };
+  const page = await ask('GET', '/beta'); assert.equal(page.status, 200); assert.match(page.type, /text\/html/); assert.ok(!page.text.includes('the game</title>'));
+  assert.equal((await ask('GET', '/game')).status, 401);
+  const first = await join(1); assert.equal(first.status, 200);
+  for (let i = 2; i <= 75; i++) assert.equal((await join(i)).status, 200);
+  const late = await join(76); assert.equal(late.status, 403); assert.match(late.text, /full/);
+  assert.equal((await ask('GET', '/game', late.token)).status, 403);
+  assert.equal((await ask('POST', '/join', first.token)).status, 200); // coming back does not use another spot
+  const game = await ask('GET', '/game', first.token); assert.equal(game.status, 200); assert.equal(game.text, env2.GAME);
+});

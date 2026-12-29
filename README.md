@@ -4,11 +4,15 @@ You are the new cleaner at a huge climbing gym. It is the last evening before wi
 
 A grindy first-person 3D cleaning game that runs in your browser.
 
-![The Tower](previews/room-11-tower.jpg)
+![Dusty Holds](itch/screenshots/6-home.png)
+
+![The climbing room](itch/screenshots/7-climbing-room.png)
 
 ## Play
 
-Download this repo (green **Code** button, then **Download ZIP**), unzip it and double-click `index.html`. The whole game is packed inside that one file.
+**[Play it in your browser on itch.io](https://mflash777.itch.io/dusty-holds).**
+
+Or download this repo (green **Code** button, then **Download ZIP**), unzip it and double-click `index.html`. The whole game is packed inside that one file.
 
 Progress saves by itself in the browser you play in, so keep using the same one. You can download a save file from the pause menu to back it up or move it.
 
@@ -28,12 +32,15 @@ Progress saves by itself in the browser you play in, so keep using the same one.
 
 - 11 rooms to unlock, from the Front Room to The Tower, with routes from V0 to V14
 - Four tools: hand brush, stick brush, extendable brush and vacuum
+- A climbing room where you climb the walls yourself, for cash prizes
+- A tutorial and a guided practice gym to learn the controls
 - Upgrades, helpers you can hire, jobs, achievements, golden holds and lost items
 - Day and night, a music track for every room, and an opening and ending scene
 
 | | |
 |---|---|
 | ![The Greenhouse](previews/room-07-garden.jpg) | ![The Cave](previews/room-10-cave.jpg) |
+| ![The Tower](previews/room-11-tower.jpg) | ![Upgrades](itch/screenshots/5-upgrades.png) |
 | ![Night Room](previews/room-06-night.jpg) | ![Helpers](previews/helpers.jpg) |
 
 ## Change the game

@@ -4,7 +4,7 @@ Everything you need is in this folder:
 
 - `dusty-holds-itch.zip`: the game, ready to upload
 - `cover.png`: the cover picture (630 x 500)
-- `screenshots/`: five pictures for the page
+- `screenshots/`: seven pictures for the page
 
 ## 1. The online server (accounts and saves)
 
@@ -52,6 +52,8 @@ Go to https://itch.io/game/new (make an account first if you need one).
 >
 > - 11 rooms to open, from the Front Room to The Tower
 > - Hundreds of routes, from V0 to V14
+> - A climbing room where you climb the walls yourself
+> - A short tutorial and a guided practice gym
 > - Helpers to hire, golden holds to find, and lost items to dig out of the chalk
 > - Day and night, and a music track for every room
 > - A story with an ending
